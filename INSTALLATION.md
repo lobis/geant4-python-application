@@ -123,7 +123,15 @@ explaining what is missing. Scripts that open the viewer by default (e.g.
 ## Build from source
 
 Needed on platforms without wheels, and for development. Building requires a
-Geant4 installation.
+Geant4 11.4.3 installation.
+
+> [!IMPORTANT] `pip install .`, `pip install -e .` (from a clone) and
+> `pip install git+https://...` all compile the package from source. They do not
+> use the prebuilt wheels and fail with
+> `Could not find a package configuration file provided by "Geant4"` if Geant4
+> is not installed. To use the package, including running the examples from a
+> clone, install a wheel instead
+> (`pip install "geant4-python-application[gui]"`).
 
 ### 1. Install Geant4
 
