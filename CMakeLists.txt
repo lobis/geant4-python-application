@@ -45,9 +45,19 @@ else ()
     # libraries are installed, while as an optional component it still selects
     # the static libraries whenever they exist.
     find_package(
-        Geant4 11.4.3 CONFIG REQUIRED
+        Geant4 11.4.3 CONFIG
         COMPONENTS gdml
         OPTIONAL_COMPONENTS static)
+endif ()
+
+if (NOT Geant4_FOUND)
+    message(
+        FATAL_ERROR
+            "Geant4 11.4.3 was not found. This is a source build (for example "
+            "'pip install .' or 'pip install -e .' in a clone), which needs a "
+            "Geant4 installation: set CMAKE_PREFIX_PATH or Geant4_DIR to it. "
+            "To use the package without installing Geant4, install a prebuilt "
+            "wheel instead: pip install geant4-python-application")
 endif ()
 
 message(STATUS "Using Geant4 ${Geant4_VERSION} from ${Geant4_DIR}")

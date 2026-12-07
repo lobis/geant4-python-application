@@ -103,6 +103,12 @@ python examples/geant4-examples/Geant4-11.4.2-examples-python/basic/B1/b1.py --b
 
 `--batch` runs headless; drop it to open the Qt viewer.
 
+The examples run against the package installed above. Do not run
+`pip install .` or `pip install -e .` in the clone: that compiles the package
+from source instead of using a prebuilt wheel, and needs a local Geant4 11.4.3
+installation (see
+[Build from source](https://github.com/lobis/geant4-python-application/blob/main/INSTALLATION.md#build-from-source)).
+
 ## Usage
 
 ```python

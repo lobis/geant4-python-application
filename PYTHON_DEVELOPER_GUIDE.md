@@ -154,6 +154,12 @@ yourself.
 Platforms without wheels, and work on the package itself, need a Geant4 11.4.3
 installation and a source build. Section 80 walks through it.
 
+Installing from a clone (`pip install .` or `pip install -e .`) or from a git
+URL is always a source build: pip compiles the package instead of using a
+wheel, and CMake stops with `Could not find a package configuration file
+provided by "Geant4"` when no Geant4 is installed. To run the repository's
+examples, keep the clone but install the package from PyPI or conda-forge.
+
 ## 3. Your first simulation
 
 Create `first_simulation.py`:
