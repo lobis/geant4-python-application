@@ -147,8 +147,6 @@ def test_scoring_includes_the_weights():
 
 def test_wrong_use():
     with g4.Application(gdml=slab(), seed=6) as app:
-        with pytest.raises(ValueError, match="not for 'e-'"):
-            app.set_weight_windows(constant(0.1), "e-")
         app.set_weight_windows({"gamma": constant(0.1), "neutron": constant(0.2)})
         for wrong in (3, {"gamma": np.ones(3)}):
             with pytest.raises(TypeError, match="expected weight windows"):
@@ -161,6 +159,8 @@ def test_wrong_use():
         assert ak.all(app.run(20).track.step.weight == 1)  # photons have no windows
         app.set_weight_windows(None)
         assert len(app.run(3)) == 3
+        with pytest.raises(ValueError, match="Only particles that had"):
+            app.set_weight_windows(constant(0.1), "e-")
     with g4.Application(gdml=slab(), seed=6) as app:
         prepare(app)
         app.run(1)
@@ -171,6 +171,24 @@ def test_wrong_use():
         app.command("/run/initialize")
         with pytest.raises(RuntimeError, match="before the first run"):
             app.set_weight_windows(constant(0.1))
+
+
+def test_windows_for_electrons():
+    """Splitting electrons keeps the energy that they leave behind a foil."""
+    means = {}
+    for bound in (None, 0.1):
+        with g4.Application(gdml=slab("G4_Al", 1), seed=12) as app:
+            if bound is not None:
+                app.set_weight_windows(constant(bound), "e-")
+            prepare(app, "e-", 1.0)
+            app.set_event_fields({"id"})
+            app.tallies.fluence("electrons", "detector", "e-")
+            app.run(4000)
+            means[bound] = app.tallies["electrons"]
+    difference = means[0.1].mean - means[None].mean
+    error = np.hypot(means[0.1].error, means[None].error)
+    assert abs(difference) < 4.5 * error
+    assert error < 0.05 * means[None].mean
 
 
 def test_weights_are_recorded_whatever_the_fields():

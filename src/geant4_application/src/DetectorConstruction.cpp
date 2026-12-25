@@ -9,16 +9,23 @@
 #include <G4ElectroMagneticField.hh>
 #include <G4EqMagElectricField.hh>
 #include <G4FieldManager.hh>
+#include <G4GeometryManager.hh>
 #include <G4GlobalMagFieldMessenger.hh>
 #include <G4LogicalVolumeStore.hh>
 #include <G4MagIntegratorDriver.hh>
+#include <G4MagneticField.hh>
 #include <G4NistManager.hh>
 #include <G4PhysicalVolumeStore.hh>
+#include <G4PropagatorInField.hh>
+#include <G4RunManager.hh>
 #include <G4SystemOfUnits.hh>
 #include <G4TransportationManager.hh>
 
+#include <algorithm>
+#include <cfloat>
 #include <filesystem>
 #include <random>
+#include <type_traits>
 
 using namespace std;
 using namespace geant4_app;
@@ -44,6 +51,35 @@ private:
     G4ThreeVector bField;
     G4ThreeVector eField;
 };
+
+/// Uniform fields and maps, added up. The base class tells Geant4 if there is an electric field.
+template<class Base>
+class CombinedField : public Base {
+public:
+    CombinedField(const G4ThreeVector& b, const G4ThreeVector& e, const vector<FieldMap>& maps) : b(b), e(e), maps(maps) {}
+    void GetFieldValue(const G4double* point, G4double* field) const override {
+        double sum[6] = {b.x(), b.y(), b.z(), e.x(), e.y(), e.z()};
+        for (const auto& map: maps) { map.Add(point, sum); }
+        copy(sum, sum + (is_same_v<Base, G4MagneticField> ? 3 : 6), field);
+    }
+    G4bool DoesFieldChangeEnergy() const override { return !is_same_v<Base, G4MagneticField>; }
+
+private:
+    const G4ThreeVector b, e;
+    const vector<FieldMap>& maps;
+};
+
+G4VPhysicalVolume* FindPlacement(const string& name) {
+    G4VPhysicalVolume* found = nullptr;
+    for (auto* volume: *G4PhysicalVolumeStore::GetInstance()) {
+        if (volume->GetName() != name) { continue; }
+        if (found != nullptr) { throw invalid_argument("There is more than one physical volume '" + name + "'"); }
+        found = volume;
+    }
+    if (found == nullptr) { throw invalid_argument("There is no physical volume '" + name + "'"); }
+    if (found->IsReplicated() || found->GetMotherLogical() == nullptr) { throw invalid_argument("'" + name + "' is not a placed volume that can move"); }
+    return found;
+}
 }// namespace
 
 G4ThreadLocal G4GlobalMagFieldMessenger* DetectorConstruction::magneticFieldMessenger = nullptr;
@@ -83,6 +119,31 @@ void DetectorConstruction::SetElectricField(const array<double, 3>& fieldKVperCM
     electricFieldKVperCM = fieldKVperCM;
 }
 
+void DetectorConstruction::SetFieldMaps(const vector<FieldMap>& maps) {
+    if (fieldConstructed) {
+        throw runtime_error("Field maps cannot be changed after initialization");
+    }
+    for (const auto& map: maps) { map.Validate(); }
+    fieldMaps = maps;
+}
+
+bool DetectorConstruction::MoveVolume(const string& physicalVolume, const G4ThreeVector& position, const G4RotationMatrix* rotation) {
+    auto* volume = FindPlacement(physicalVolume);
+    G4GeometryManager::GetInstance()->OpenGeometry();
+    volume->SetTranslation(position);
+    if (rotation != nullptr) {
+        // Geant4 wants the rotation of the coordinate system, and keeps the pointer
+        volume->SetRotation(new G4RotationMatrix(rotation->inverse()));
+    }
+    G4RunManager::GetRunManager()->GeometryHasBeenModified();
+    return !volume->CheckOverlaps(1000, 0., false);
+}
+
+pair<G4ThreeVector, G4RotationMatrix> DetectorConstruction::GetPlacement(const string& physicalVolume) {
+    const auto* volume = FindPlacement(physicalVolume);
+    return {volume->GetTranslation(), volume->GetRotation() == nullptr ? G4RotationMatrix() : volume->GetRotation()->inverse()};
+}
+
 G4VPhysicalVolume* DetectorConstruction::Construct() {
     G4GDMLParser parser;
 
@@ -116,11 +177,15 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     return world;
 }
 
-bool DetectorConstruction::CheckOverlaps() const {
+bool DetectorConstruction::CheckOverlaps(int points) const {
     if (!IsConstructed()) {
         throw runtime_error("Detector is not constructed");
     }
-    return world->CheckOverlaps();
+    bool overlaps = false;
+    for (auto* volume: *G4PhysicalVolumeStore::GetInstance()) {
+        if (volume->GetMotherLogical() != nullptr) { overlaps |= volume->CheckOverlaps(points, 0., false); }
+    }
+    return overlaps;
 }
 
 void DetectorConstruction::ConstructSDandField() {
@@ -139,7 +204,36 @@ void DetectorConstruction::ConstructSDandField() {
     sensitiveDetectorConstructed = true;
 
     const bool hasElectric = (electricFieldKVperCM[0] != 0. || electricFieldKVperCM[1] != 0. || electricFieldKVperCM[2] != 0.);
-    if (!hasElectric) {
+    if (!fieldMaps.empty()) {
+        const G4ThreeVector b = tesla * G4ThreeVector(magneticFieldTesla[0], magneticFieldTesla[1], magneticFieldTesla[2]);
+        const G4ThreeVector e = kilovolt / cm * G4ThreeVector(electricFieldKVperCM[0], electricFieldKVperCM[1], electricFieldKVperCM[2]);
+        auto* transportation = G4TransportationManager::GetTransportationManager();
+        auto* fieldManager = transportation->GetFieldManager();
+        if (hasElectric || any_of(fieldMaps.begin(), fieldMaps.end(), [](const FieldMap& map) { return !map.electric.empty(); })) {
+            auto* field = new CombinedField<G4ElectroMagneticField>(b, e, fieldMaps);
+            auto* equation = new G4EqMagElectricField(field);
+            auto* stepper = new G4ClassicalRK4(equation, 8);
+            fieldManager->SetDetectorField(field);
+            fieldManager->SetFieldChangesEnergy(true);
+            fieldManager->SetChordFinder(new G4ChordFinder(new G4MagInt_Driver(0.01 * mm, stepper, stepper->GetNumberOfVariables())));
+            G4AutoDelete::Register(field);
+            G4AutoDelete::Register(equation);
+            G4AutoDelete::Register(stepper);
+        } else {
+            auto* field = new CombinedField<G4MagneticField>(b, e, fieldMaps);
+            fieldManager->SetDetectorField(field);
+            fieldManager->CreateChordFinder(field);
+            G4AutoDelete::Register(field);
+        }
+        // The defaults are good to some 0.1 % of the momentum, and worse where maps end.
+        fieldManager->SetMinimumEpsilonStep(1e-6);
+        fieldManager->SetMaximumEpsilonStep(1e-5);
+        // The field has kinks between its points and ends abruptly. Longer steps could miss
+        // that, and even jump over a whole map.
+        double length = DBL_MAX;
+        for (const auto& map: fieldMaps) { length = min(length, *min_element(map.spacing.begin(), map.spacing.end())); }
+        transportation->GetPropagatorInField()->SetLargestAcceptableStep(length);
+    } else if (!hasElectric) {
         const G4ThreeVector field(
                 magneticFieldTesla[0] * tesla,
                 magneticFieldTesla[1] * tesla,

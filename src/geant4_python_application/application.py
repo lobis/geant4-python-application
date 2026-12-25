@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import importlib.util
 import multiprocessing
+import operator
 import os
+import re
 import threading
+import warnings
 from collections import namedtuple
 from pathlib import Path
 
 import awkward as ak
+import numpy as np
 
 import geant4_python_application
 import geant4_python_application.events
@@ -16,6 +20,20 @@ from geant4_python_application._geant4_application import (
 )
 
 Message = namedtuple("Message", ["target", "method", "args", "kwargs"])
+
+# "event", "userflags" and "polarization" come from files and are not simulated
+_primary_fields = {
+    "particle",
+    "pdg",
+    "energy",
+    "position",
+    "direction",
+    "time",
+    "weight",
+    "event",
+    "userflags",
+    "polarization",
+}
 
 _default_event_fields = {
     "run",
@@ -75,7 +93,12 @@ def _visualize(app, commands: list[str]) -> None:
     _geant4_vis.start_visualization(commands)
 
 
-def _start_application(pipe: multiprocessing.Pipe):
+def _start_application(pipe: multiprocessing.Pipe, environment: dict | None = None):
+    # the environment of the caller when it made the application, also with start
+    # methods that do not copy it
+    if environment is not None:
+        os.environ.clear()
+        os.environ.update(environment)
     app = Geant4Application()
     app.set_event_fields(_default_event_fields)
     while True:
@@ -130,7 +153,9 @@ class Application:
 
         self._pipe, child_pipe = multiprocessing.Pipe()
         self._process = multiprocessing.Process(
-            target=_start_application, args=(child_pipe,), daemon=True
+            target=_start_application,
+            args=(child_pipe, dict(os.environ)),
+            daemon=True,
         )
         self._message_counter = 0
         self._lock = threading.Lock()
@@ -138,6 +163,8 @@ class Application:
         self._seed = seed
         self._detector = geant4_python_application.Detector(self)
         self._generator = geant4_python_application.Generator(self)
+        self._tallies = geant4_python_application.Tallies(self)
+        self._decay_limit = None  # years, if it was set
         self._n_threads = n_threads
         self._gdml = gdml
         self._physics = physics
@@ -202,6 +229,9 @@ class Application:
                 raise response
             return response
 
+    def _call(self, target: str, method: str, *args):
+        return self._send_and_recv(Message(target, method, args, {}))
+
     def setup_manager(self, n_threads: int = 0) -> Application:
         self._send_and_recv(Message("", "setup_manager", (n_threads,), {}))
         return self
@@ -257,14 +287,16 @@ class Application:
         electrons, inherit the weight.
 
         ``windows`` are those that ``transport.Simulation.optimize`` returns, or a
-        dictionary of them by ``particle``, which is ``"gamma"`` or ``"neutron"``. By
-        default they are for the particle that they were made with. ``None`` switches
-        them off. Set them for the first time before the first run.
+        dictionary of them by ``particle``. By default they are for the particle that they
+        were made with. Windows made by hand, as ``transport.WeightWindows``, can be for
+        any particle, such as ``"e-"``. ``None`` switches them off. Set them for the first
+        time before the first run; only photons, neutrons and the particles that have
+        windows then can get others later.
 
         Every step and track then has a ``weight``, which ``Scoring`` and
         ``energy_in_volume`` include. Averages over events are meaningful, but spectra
         of the energy per event are not: the copies of a particle, which stand for
-        different events, pile up in one.
+        different events, pile up in one. Use ``tallies.pulse_height`` for spectra.
 
         Weights never rise above 1, whatever the windows say, so that no result hangs on
         a few heavy particles. Results that the windows were not made for are right as
@@ -288,7 +320,7 @@ class Application:
                 message = f"expected weight windows, not {type(w).__name__}"
                 raise TypeError(message)
             made_for = names.get(w.particle)
-            if None not in (name, made_for) and name != made_for:
+            if name in {"gamma", "neutron"} and made_for not in {None, name}:
                 message = f"these windows were made for {w.particle}s, not for '{name}'"
                 raise ValueError(message)
             native[name or made_for or "gamma"] = (
@@ -305,13 +337,397 @@ class Application:
         self._send_and_recv(Message("", "set_weight_windows", (native,), {}))
         return self
 
+    def set_importances(
+        self,
+        importances: dict[str, float] | None,
+        particles=("gamma",),
+        *,
+        daughters: bool = True,
+    ) -> Application:
+        """Split particles that enter important volumes, without changing the averages.
+
+        ``importances`` maps the names of physical or logical volumes to numbers. Particles
+        start with importance 1. One that enters a volume with importance 4 becomes four
+        with a quarter of the weight each, and if they come to a volume with importance 1
+        again, three out of four are removed. Volumes without an importance, such as the
+        air between two shields, leave particles as they are. ``daughters`` applies it to
+        everything inside of the volumes as well. ``particles`` are the kinds that are
+        split, for example ``("gamma", "neutron", "e-")``. Their secondaries inherit the
+        weight.
+
+        For a thick shield, cut it into slices and let the importance grow by about a
+        factor of 2 for each slice that lets half of the particles through, beginning with
+        1 for the first slice. Set the
+        importances for the first time before the first run; their values can change later.
+        For weights and spectra see ``set_weight_windows``.
+        """
+        importances = dict(importances or {})
+        particles = {particles} if isinstance(particles, str) else set(particles)
+        for name, value in importances.items():
+            if not 0 < value < float("inf"):
+                message = f"the importance of '{name}' must be positive, not {value}"
+                raise ValueError(message)
+        if importances and not particles:
+            message = "importances need at least one kind of particle"
+            raise ValueError(message)
+        entries = [(name, float(v), daughters) for name, v in importances.items()]
+        self._call("", "set_importances", entries, particles)
+        return self
+
+    def set_process_biasing(self, *biasing: dict) -> Application:
+        """Make rare processes more frequent, without changing the averages.
+
+        Each argument is a dictionary with ``particle``, ``process`` and ``factor`` (at
+        least 1), and optionally ``volumes``, a list of names, to do it only there and in
+        everything inside. For example, 100 times as many photonuclear reactions in lead:
+        ``{"particle": "gamma", "process": "photonNuclear", "factor": 100, "volumes":
+        ["lead"]}``.
+
+        At each of these interactions, a part 1/factor of the particle interacts, and the
+        rest flies on with the remaining weight as if nothing had happened. So an event
+        contains several alternatives, and only averages over events are meaningful, not
+        spectra of the energy per event. Only processes without an effect along the way
+        can be biased: nuclear reactions, all interactions of photons, and optical
+        absorption and scattering. Processes that act on every step are refused.
+
+        Call this once, after ``setup_physics`` and before the first run.
+        """
+        entries = []
+        for item in biasing:
+            unknown = set(item) - {"particle", "process", "factor", "volumes"}
+            if unknown or not {"particle", "process", "factor"} <= set(item):
+                message = "each biasing needs particle, process and factor, and can have volumes"
+                raise ValueError(message)
+            factor, volumes = float(item["factor"]), item.get("volumes")
+            if not 1 <= factor < float("inf"):
+                message = f"the factor must be at least 1, not {factor}"
+                raise ValueError(message)
+            volumes = [volumes] if isinstance(volumes, str) else volumes
+            if volumes is not None and len(volumes) == 0:
+                message = "volumes must not be empty; leave it out for all volumes"
+                raise ValueError(message)
+            entries.append(
+                (
+                    item["particle"],
+                    item["process"],
+                    factor,
+                    [(name, factor, True) for name in volumes or []],
+                )
+            )
+        pairs = [entry[:2] for entry in entries]
+        if len(set(pairs)) != len(pairs):
+            message = "give each process of a particle only once"
+            raise ValueError(message)
+        self._call("", "set_collision_biasing", entries)
+        return self
+
+    def set_cross_sections(self, *tables: dict) -> Application:
+        """Use your own cross sections for nuclear reactions.
+
+        Each argument is a dictionary with ``particle``, ``process``, such as
+        ``"neutronInelastic"``, ``"nCapture"``, ``"protonInelastic"``, ``"hadElastic"`` or
+        ``"photonNuclear"``, and either
+
+        - ``target``, an isotope (``"Co59"``) or a natural element (``"Co"``), with
+          ``energies`` in keV and ``values`` in barn, and optionally ``interpolation``,
+          ``"linear"`` (the default) or ``"log-log"``. Outside of these energies the cross
+          section stays that of the physics list. Or
+        - ``factor``, to multiply the cross section for all targets.
+
+        Energies are in keV (ENDF files and ``endf`` have eV), and values are used as
+        given, without Doppler broadening. A table for one isotope needs tables for all
+        other isotopes of that element in the geometry, over the same energies. Ions
+        heavier than alpha share their processes: tables are for the ion that they name,
+        but ``factor`` only works for ``"GenericIon"``, which is all of them. For charged
+        particles with tables, steps are limited to about 1 % of their range, which
+        costs time and still blurs structures narrower than about 1 % of the energy.
+
+        This changes how often a reaction happens. What comes out of it is still up to the
+        models of the physics list, and so is the share of the single channels, such as
+        (n,p) and (n,2n), of an inelastic cross section.
+
+        Call this once, after ``setup_physics`` and before the first run. Check the result
+        with ``cross_sections``.
+        """
+        from geant4_python_application.cross_sections import parse_target
+
+        entries = []
+        for item in tables:
+            if (
+                item.get("particle") == "neutron"
+                and "energies" in item
+                and np.max(item["energies"]) > 1e6
+            ):
+                warnings.warn(
+                    "this neutron cross section goes beyond 1 GeV; energies are in "
+                    "keV here, and ENDF and endf.read_endf give eV",
+                    stacklevel=2,
+                )
+            allowed = {"particle", "process", "target", "energies", "values"}
+            needed = {"particle", "process"} | (
+                {"factor"} if "factor" in item else allowed
+            )
+            unknown = set(item) - needed
+            if "factor" not in item:
+                unknown -= {"interpolation"}
+            if unknown or not needed <= set(item):
+                message = (
+                    "each cross section needs particle and process, and either factor or "
+                    "target, energies and values"
+                )
+                raise ValueError(message)
+            if "factor" in item:
+                factor = float(item["factor"])
+                if not 0 <= factor < float("inf"):
+                    message = f"the factor must not be negative, but is {factor}"
+                    raise ValueError(message)
+                entries.append(
+                    (item["particle"], item["process"], 0, 0, [], [], False, factor)
+                )
+                continue
+            z, a = parse_target(item["target"])
+            energies = np.asarray(item["energies"], dtype=float)
+            values = np.asarray(item["values"], dtype=float)
+            if (
+                energies.ndim != 1
+                or energies.shape != values.shape
+                or len(energies) < 2
+                or not np.all(np.diff(energies) > 0)
+                or not np.all(np.isfinite(energies))
+                or energies[0] < 0
+            ):
+                message = "energies must be ascending, with one value for each"
+                raise ValueError(message)
+            if not np.all(np.isfinite(values) & (values >= 0)):
+                message = "cross sections must not be negative"
+                raise ValueError(message)
+            interpolation = item.get("interpolation", "linear")
+            if interpolation not in {"linear", "log-log"}:
+                message = "interpolation must be 'linear' or 'log-log'"
+                raise ValueError(message)
+            entries.append(
+                (
+                    item["particle"],
+                    item["process"],
+                    z,
+                    a,
+                    (1e-3 * energies).tolist(),
+                    values.tolist(),
+                    interpolation == "log-log",
+                    1.0,
+                )
+            )
+        self._call("", "set_user_cross_sections", entries)
+        return self
+
+    def cross_sections(
+        self, particle: str, material: str, energies, *, per_atom: bool = False
+    ) -> dict[str, np.ndarray]:
+        """Cross sections by process, in 1/cm, for a material of the geometry.
+
+        ``energies`` are in keV. ``per_atom`` gives barn per average atom instead. Includes
+        what ``set_cross_sections`` changed. See ``cross_sections.table`` for materials
+        that are not in the geometry, and for remarks.
+        """
+        energies = np.atleast_1d(np.asarray(energies, dtype=float))
+        if energies.ndim != 1 or not np.all(energies > 0):
+            message = "energies must be positive"
+            raise ValueError(message)
+        result = self._call(
+            "", "get_cross_sections", particle, material, (1e-3 * energies).tolist()
+        )
+        scale = 1.0
+        if per_atom:
+            atoms, _ = self._call("", "get_material_densities", material)
+            scale = 1e24 / atoms
+        return {name: scale * np.array(values) for name, values in result.items()}
+
+    def stopping_powers(
+        self, particle: str, material: str, energies
+    ) -> dict[str, np.ndarray]:
+        """Electronic, nuclear and total stopping power in MeV cm2/g at energies in keV.
+
+        The total includes bremsstrahlung.
+        """
+        energies = np.atleast_1d(np.asarray(energies, dtype=float))
+        if energies.ndim != 1 or not np.all(energies > 0):
+            message = "energies must be positive"
+            raise ValueError(message)
+        result = self._call(
+            "", "get_stopping_powers", particle, material, (1e-3 * energies).tolist()
+        )
+        _, density = self._call("", "get_material_densities", material)
+        return {name: np.array(values) / density for name, values in result.items()}
+
+    def reactions(
+        self,
+        particle: str,
+        material: str,
+        energy: float,
+        *,
+        samples: int = 10_000,
+        per_atom: bool = False,
+    ) -> list:
+        """Cross sections of single reaction channels, by sampling; energy in keV.
+
+        In 1/cm, or barn per atom with ``per_atom``. See ``cross_sections.reactions``.
+        """
+        from geant4_python_application.cross_sections import Channel
+
+        if not energy > 0 or samples < 1:
+            message = "energy and samples must be positive"
+            raise ValueError(message)
+        totals = self.cross_sections(particle, material, [energy], per_atom=per_atom)
+        channels = []
+        for process, (total,) in totals.items():
+            electromagnetic = process in {"phot", "compt", "conv", "Rayl"}
+            if electromagnetic or process == "hadElastic" or not total > 0:
+                continue
+            counts = self._call(
+                "",
+                "sample_reactions",
+                particle,
+                process,
+                material,
+                1e-3 * float(energy),
+                int(samples),
+            )
+            for products, n in counts:
+                p = n / samples
+                error = total * np.sqrt(p * (1 - p) / samples)
+                channels.append(
+                    Channel(products, float(total * p), float(error), process)
+                )
+        return sorted(channels, key=lambda c: -c.cross_section)
+
+    def decay_data(self, nuclides, *, shortest_half_life: float = 1.0) -> dict:
+        """Half-lives and decay products of nuclides and all of their descendants.
+
+        Returns ``{nuclide: (half-life in s, {daughter: probability})}`` from the data of
+        the installed Geant4, as the functions in ``activation`` want it. Stable nuclides
+        have an infinite half-life. Excited levels that live shorter than
+        ``shortest_half_life`` (s) are passed through. Emitted alpha particles and nucleons
+        are not listed as daughters. Needs a physics list with radioactive decay, such as
+        the default one.
+        """
+        waiting = [nuclides] if isinstance(nuclides, str) else list(nuclides)
+        result = {}
+        while waiting:
+            nuclide = waiting.pop()
+            if nuclide in result or nuclide == "fission":
+                continue
+            half_life, daughters = self._call(
+                "", "get_decay", nuclide, float(shortest_half_life)
+            )
+            result[nuclide] = (half_life, dict(daughters))
+            waiting += [daughter for daughter, _ in daughters]
+        return result
+
+    def stop_decay_chains(self, longest_half_life: float | None = 1.0) -> Application:
+        """Let radioactive nuclei decay once instead of through their whole chain.
+
+        Removes the products of decays that live longer than ``longest_half_life`` (s)
+        themselves. Use it when the source already contains all nuclides of a chain with
+        their activities, such as that of ``activation.source``, with the same limit there.
+        Also lifts the time limit for decays, see ``set_decay_time_limit``. ``None``
+        switches it off, which is the default of Geant4.
+        """
+        if longest_half_life is not None and not longest_half_life > 0:
+            message = "longest_half_life must be positive"
+            raise ValueError(message)
+        self._call(
+            "stacking", "set_longest_daughter_half_life", longest_half_life or 0.0
+        )
+        return self if longest_half_life is None else self.set_decay_time_limit(None)
+
+    def set_decay_time_limit(self, years: float | None) -> Application:
+        """Let nuclei decay up to this time after the start of the event.
+
+        By default Geant4 removes nuclei that would decay later than after a year, so a
+        source of Co60 or Cs137 emits nearly nothing. ``None`` lifts the limit. Then also
+        the products of reactions decay, however long that takes. Times of particles after
+        years are only precise to about a microsecond.
+        """
+        if years is not None and not years > 0:
+            message = "years must be positive"
+            raise ValueError(message)
+        limit = 1e60 if years is None else float(years)
+        self.command(f"/process/had/rdm/thresholdForVeryLongDecayTime {limit!r} year")
+        self._decay_limit = limit
+        return self
+
     def initialize(self) -> Application:
         self._send_and_recv(Message("", "initialize", (), {}))
         return self
 
+    def _warn_about_ions(self, primaries) -> None:
+        """Ions that would silently do nothing."""
+        if self._decay_limit is not None or not isinstance(primaries, ak.Array):
+            return
+        records = (
+            primaries["primaries"] if "primaries" in primaries.fields else primaries
+        )
+        ions = set()
+        if "pdg" in records.fields:
+            codes = np.unique(ak.to_numpy(ak.flatten(records["pdg"], axis=None)))
+            ions = {int(code) for code in codes if code > 1000000000}
+        elif "particle" in records.fields:
+            names = set(ak.to_list(ak.flatten(records["particle"], axis=None)))
+            ions = {name for name in names if re.match(r"[A-Z][a-z]?\d", name)}
+        if "energy" in records.fields:
+            # moving ions are a beam, not a source
+            at_rest = records["energy"] == 0
+            if not ak.any(at_rest, axis=None):
+                return
+        if not ions:
+            return
+        self._call("", "prepare")
+        decays, lazy = self._call("", "get_long_lived", sorted(map(str, ions)))
+        if lazy and not decays:
+            message = (
+                f"{', '.join(lazy)} do not decay, because the physics list has no "
+                "radioactive decay; add_physics('G4RadioactiveDecayPhysics')"
+            )
+            warnings.warn(message, stacklevel=3)
+        elif lazy:
+            message = (
+                f"{', '.join(lazy)} live longer than a year, and Geant4 lets hardly any of "
+                "them decay. Call set_decay_time_limit(None) if they should, or "
+                "set_decay_time_limit(1) to keep it that way without this warning"
+            )
+            warnings.warn(message, stacklevel=3)
+
     def run(self, primaries: int | ak.Array):
+        """Simulate a number of events, or one event for each entry of an array.
+
+        The array has records with any of ``particle`` (the name in Geant4, for ions such as
+        ``"Co60"``) or ``pdg`` (the code), ``energy`` (keV), ``position`` (cm, with x, y and
+        z), ``direction``, ``time`` (us) and ``weight``. What is missing comes from
+        ``generator``. Several particles per event go into a field ``primaries`` with a list
+        of such records. See ``sources`` to read them from files. Arrays are fired by the
+        particle gun, not by the General Particle Source.
+        """
+        if not isinstance(primaries, ak.Array):
+            try:
+                primaries = operator.index(primaries)  # also numpy's integers
+            except TypeError:
+                message = "primaries must be an integer or an awkward array"
+                raise TypeError(message) from None
+        else:
+            records = (
+                primaries["primaries"] if "primaries" in primaries.fields else primaries
+            )
+            unknown = set(records.fields) - _primary_fields
+            if unknown:
+                message = (
+                    f"unknown field(s) of primaries: {', '.join(sorted(unknown))}; "
+                    f"known are {', '.join(sorted(_primary_fields))}"
+                )
+                raise ValueError(message)
+        self._warn_about_ions(primaries)
         # "run" returns a list of arrays, one for each thread
         events = self._send_and_recv(Message("", "run", (primaries,), {}))
+        self._tallies._stale.clear()
         concatenated_dict = {
             key: ak.concatenate([d[key] for d in events], axis=0)
             for key in events[0].keys()
@@ -489,6 +905,11 @@ class Application:
             ]
         self._send_and_recv(Message("", "visualize", (commands,), {}))
         return self
+
+    @property
+    def tallies(self) -> geant4_python_application.Tallies:
+        """Results that are added up during a run, without storing events."""
+        return self._tallies
 
     @property
     def detector(self) -> geant4_python_application.Detector:

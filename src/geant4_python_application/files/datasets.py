@@ -338,7 +338,8 @@ def install_datasets(show_progress: bool = True):
     installed = installation_datasets()
     if installed:
         # the Geant4 installation provides them; point Geant4 at each one
-        os.environ.update(installed)
+        for name, path in installed.items():
+            os.environ.setdefault(name, path)  # the user's own choice wins
         return
 
     # download and extract the datasets to the application data directory

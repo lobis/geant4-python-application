@@ -32,13 +32,26 @@ public:
     inline static void SetAwkwardPrimaryPositions(const std::vector<std::array<double, 3>>& positions) { awkwardPrimaryPositions = positions; }
     inline static void SetAwkwardPrimaryDirections(const std::vector<std::array<double, 3>>& directions) { awkwardPrimaryDirections = directions; }
     inline static void SetAwkwardPrimaryParticles(const std::vector<std::string>& particles) { awkwardPrimaryParticles = particles; }
+    inline static void SetAwkwardPrimaryPdgCodes(const std::vector<int>& codes) { awkwardPrimaryPdgCodes = codes; }
+    inline static void SetAwkwardPrimaryTimes(const std::vector<double>& times) { awkwardPrimaryTimes = times; }
+    inline static void SetAwkwardPrimaryWeights(const std::vector<double>& weights) { awkwardPrimaryWeights = weights; }
     inline static void SetAwkwardPrimaryEventOffsets(const std::vector<size_t>& offsets) { awkwardPrimaryEventOffsets = offsets; }
+    // Call before the setters: every run with awkward primaries starts from none.
     static void ClearAwkwardPrimaries();
+    static void EnableAwkwardPrimaries() { hasAwkwardPrimaries = true; }
     // Throws (and clears) the error recorded when a primary vertex was outside the world.
     static void ThrowPendingError();
+    // Ends the run cleanly and keeps the first error for ThrowPendingError. Throwing during
+    // a run instead would leave the run manager in the middle of it.
+    static void AbortRunWithError(const std::string& error);
+    // Particles by name; also ions, such as "Co60" or "Am242[48.6]". Null if there is none.
+    static G4ParticleDefinition* FindParticle(const std::string& name);
+    static G4ParticleDefinition* FindParticle(int pdgCode);
 
 private:
     static bool RejectOutsideWorld(const G4ThreeVector& position);
+    // Prepares the gun for the i-th of the awkward primaries; false if there is an error.
+    bool SetUpGun(size_t i);
     static std::string pendingError;
     static std::mutex pendingErrorMutex;
     G4ParticleGun gun;
@@ -49,6 +62,10 @@ private:
     static std::vector<std::array<double, 3>> awkwardPrimaryPositions;
     static std::vector<std::array<double, 3>> awkwardPrimaryDirections;
     static std::vector<std::string> awkwardPrimaryParticles;
+    static bool hasAwkwardPrimaries;
+    static std::vector<int> awkwardPrimaryPdgCodes;
+    static std::vector<double> awkwardPrimaryTimes;
+    static std::vector<double> awkwardPrimaryWeights;
     static std::vector<size_t> awkwardPrimaryEventOffsets;
 };
 

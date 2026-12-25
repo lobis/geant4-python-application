@@ -90,6 +90,8 @@ test = [
     "pytest-xdist",
     "pytest-timeout",
     "pytest-rerunfailures",
+    "scipy",
+    "uproot",
 ]
 
 [tool.cibuildwheel]
