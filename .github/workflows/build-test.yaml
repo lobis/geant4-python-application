@@ -94,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
         python-version: ["3.9", "3.13"]
 
     steps:
@@ -225,6 +225,17 @@ jobs:
           - "3.11"
           - "3.12"
           - "3.13"
+        # ubuntu-latest (26.04) does not have these versions any more
+        exclude:
+          - os: ubuntu-latest
+            python-version: "3.8"
+          - os: ubuntu-latest
+            python-version: "3.9"
+        include:
+          - os: ubuntu-24.04
+            python-version: "3.8"
+          - os: ubuntu-24.04
+            python-version: "3.9"
 
     steps:
       - name: Checkout
