@@ -5,19 +5,14 @@ import platform
 import awkward as ak
 import numpy as np
 import pytest
-import requests
 
 from geant4_python_application import Application, Scoring
 
-complexGdml = requests.get(
-    "https://raw.githubusercontent.com/rest-for-physics/restG4/dc3a8f42cea4978206a13325261fa85ec1b26261/examples/13.IAXO/geometry/setup.gdml"
-).text
 
-
-def test_events():
+def test_events(complex_gdml):
     with Application() as app:
         app.seed = 1000
-        app.setup_detector(gdml=complexGdml)
+        app.setup_detector(gdml=complex_gdml)
 
         sensitive_volume = "gasVolume"
         app.detector.sensitive_volumes = {sensitive_volume}
@@ -44,10 +39,10 @@ def test_events():
         energies = np.concatenate(energy_arrays)
 
 
-def test_sensitive():
+def test_sensitive(complex_gdml):
     with Application() as app:
         app.seed = 1000
-        app.setup_detector(gdml=complexGdml).setup_action()
+        app.setup_detector(gdml=complex_gdml).setup_action()
 
         sensitive_volume = "gasVolume"
         app.detector.sensitive_volumes = {sensitive_volume}
@@ -79,10 +74,10 @@ def test_sensitive():
     platform.system() == "Windows", reason="Not working on Windows. Why?"
 )
 @pytest.mark.parametrize("n_threads", [0, 8])
-def test_photoelectric(n_threads):
+def test_photoelectric(n_threads, complex_gdml):
     if n_threads > 0 and not Application.multithreading_available():
         pytest.skip("linked Geant4 runtime was built without multithreading")
-    with Application(gdml=complexGdml, seed=1234, n_threads=n_threads) as app:
+    with Application(gdml=complex_gdml, seed=1234, n_threads=n_threads) as app:
         sensitive_volume = "gasVolume"
 
         app.initialize()
@@ -108,8 +103,8 @@ def test_photoelectric(n_threads):
 
 
 @pytest.mark.skip(reason="seed produces different results on different machines")
-def test_neutrons():
-    with Application(gdml=complexGdml, seed=1234, n_threads=0) as app:
+def test_neutrons(complex_gdml):
+    with Application(gdml=complex_gdml, seed=1234, n_threads=0) as app:
         sensitive_volume = "gasVolume"
 
         app.initialize()
@@ -132,8 +127,8 @@ def test_neutrons():
         assert len(events) == 15
 
 
-def test_muons():
-    with Application(gdml=complexGdml, seed=1234, n_threads=0) as app:
+def test_muons(complex_gdml):
+    with Application(gdml=complex_gdml, seed=1234, n_threads=0) as app:
         sensitive_volume = "gasVolume"
 
         app.initialize()
@@ -159,8 +154,8 @@ def test_muons():
     assert np.isclose(np.std(sensitive_energy), 15.5, rtol=0.15)
 
 
-def test_scoring_helpers():
-    with Application(gdml=complexGdml, seed=1234) as app:
+def test_scoring_helpers(complex_gdml):
+    with Application(gdml=complex_gdml, seed=1234) as app:
         app.set_event_fields(
             {"id", "track_id", "step_energy", "step_volume", "step_position"}
         )
