@@ -1,7 +1,7 @@
 # Recipes for common tasks
 
-Short answers to what people often ask for on the Geant4 forum. Each block runs as
-it is. On macOS and Windows, put the code of a script under
+Short answers to what people often ask for on the Geant4 forum. Each block runs
+as it is. On macOS and Windows, put the code of a script under
 `if __name__ == "__main__":`, since Geant4 runs in a process of its own.
 
 Energies are in keV, positions of sources in cm, times in microseconds, unless a
@@ -47,8 +47,8 @@ with g4.Application(gdml=g4.basic_gdml, seed=1) as app:
 print(len(again), sources.header("box.mcpl")["histories"])
 ```
 
-Results of the second simulation have to be divided by the number of particles of
-the first one, which is what `histories` is for.
+Results of the second simulation have to be divided by the number of particles
+of the first one, which is what `histories` is for.
 
 ## Results without storing events
 
@@ -82,8 +82,8 @@ for channel in channels[:5]:
 print(g4.cross_sections.cross_section(channels, neutron=1))  # (gamma,n) and its error
 ```
 
-Channels come from the models of the physics list. At low energies they can be far
-from measured values, so compare before you rely on them.
+Channels come from the models of the physics list. At low energies they can be
+far from measured values, so compare before you rely on them.
 
 ## Your own cross sections
 
@@ -107,9 +107,10 @@ This changes how often a reaction happens, not what comes out of it.
 
 ## Evaluated data from ENDF files
 
-`endf.overlay` makes a copy of Geant4's neutron data in which the cross sections of
-some isotopes come from ENDF-6 files. Geant4 uses it if `G4NEUTRONHPDATA` points to
-it before the application is made, with a physics list that has `HP` in its name.
+`endf.overlay` makes a copy of Geant4's neutron data in which the cross sections
+of some isotopes come from ENDF-6 files. Geant4 uses it if `G4NEUTRONHPDATA`
+points to it before the application is made, with a physics list that has `HP`
+in its name.
 
 <!-- not run: needs an evaluated file -->
 
@@ -121,18 +122,19 @@ library = endf.overlay(["n-026_Fe_056.endf"], "my_neutron_data")
 os.environ["G4NEUTRONHPDATA"] = str(library)
 ```
 
-Angular and energy distributions stay those of Geant4's library, except for elastic
-scattering with `elastic_angles=True`. Files with R-matrix limited resonances
-(LRF=7) have to be processed with NJOY first.
+Angular and energy distributions stay those of Geant4's library, except for
+elastic scattering with `elastic_angles=True`. Files with R-matrix limited
+resonances (LRF=7) have to be processed with NJOY first.
 
 ## Dose rates and other responses
 
-A fluence tally can be folded with a `response`, a pair of energies (keV) and values.
-For dose rates, give the fluence-to-dose conversion coefficients that you work to: the
-package comes without tables of them. With the values equal to the energies, as here,
-the result is the energy fluence. Particles with energies outside of the table do not
-count. With coefficients in pSv cm2 the result is in pSv per source particle, which
-times the particles of the source per second is a dose rate.
+A fluence tally can be folded with a `response`, a pair of energies (keV) and
+values. For dose rates, give the fluence-to-dose conversion coefficients that
+you work to: the package comes without tables of them. With the values equal to
+the energies, as here, the result is the energy fluence. Particles with energies
+outside of the table do not count. With coefficients in pSv cm2 the result is in
+pSv per source particle, which times the particles of the source per second is a
+dose rate.
 
 ```python
 energies = [10, 10_000]
@@ -148,8 +150,8 @@ print(folded.mean, "keV/cm2 per photon, averaged over the volume")
 
 ## Thick shields and rare processes
 
-Importances split particles on their way through a shield, and process biasing makes
-rare reactions more frequent. Averages stay the same, errors get smaller.
+Importances split particles on their way through a shield, and process biasing
+makes rare reactions more frequent. Averages stay the same, errors get smaller.
 
 ```python
 import math
@@ -185,16 +187,17 @@ with g4.Application(gdml=shield, seed=1) as app:
     print(math.exp(-0.0710 * 11.35 * 10) / 2500)
 ```
 
-`app.set_process_biasing({"particle": "gamma", "process": "photonNuclear", "factor":
-100})` does the same for a process. `app.set_weight_windows` takes windows that the
+`app.set_process_biasing({"particle": "gamma", "process": "photonNuclear", "factor": 100})`
+does the same for a process. `app.set_weight_windows` takes windows that the
 native transport engine generates by itself, see
 [NATIVE_TRANSPORT.md](NATIVE_TRANSPORT.md). For a small or distant detector,
 `sources.isotropic_towards` starts more particles in its direction.
 
 ## CAD files
 
-STL, OBJ and PLY files are read without another package. Meshes are checked, since
-Geant4 gives wrong results for open or inside-out surfaces without telling.
+STL, OBJ and PLY files are read without another package. Meshes are checked,
+since Geant4 gives wrong results for open or inside-out surfaces without
+telling.
 
 ```python
 from geant4_python_application import cad
@@ -211,8 +214,9 @@ with g4.Application(gdml=gdml, seed=1) as app:
     print(app.detector.check_overlaps(), g4.Scoring.energy_deposit(events, "turned"))
 ```
 
-`cad.read_step` reads STEP files through the optional package `gmsh`. It has only
-been tested with a stand-in for `gmsh` so far, so check the parts that it returns.
+`cad.read_step` reads STEP files through the optional package `gmsh`. It has
+only been tested with a stand-in for `gmsh` so far, so check the parts that it
+returns.
 
 ## Field maps
 
@@ -285,8 +289,8 @@ print(result.total["box"], [frame["box"].mean for frame in result.frames])
 
 ## Radioactive sources
 
-Ions are primaries like any other. Geant4 does not let nuclei decay that live longer
-than a year unless told so.
+Ions are primaries like any other. Geant4 does not let nuclei decay that live
+longer than a year unless told so.
 
 ```python
 import awkward as ak
@@ -297,7 +301,8 @@ with g4.Application(gdml=g4.basic_gdml, seed=1) as app:
     print(app.decay_data("Mo99"))  # half-lives and daughters
 ```
 
-A source that has grown old has daughters. This samples them by their activities:
+A source that has grown old has daughters. This samples them by their
+activities:
 
 ```python
 from geant4_python_application import activation

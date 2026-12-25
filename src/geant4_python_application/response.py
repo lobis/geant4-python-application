@@ -25,9 +25,8 @@ each. They have no place for weights: a hit of weight 5 is not five hits at one 
 
 from __future__ import annotations
 
-import warnings
-
 import math
+import warnings
 from typing import Callable, Sequence
 
 import awkward as ak

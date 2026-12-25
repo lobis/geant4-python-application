@@ -1,8 +1,8 @@
 
 #include "geant4_application/SteppingAction.h"
 
-#include "geant4_application/DataModel.h"
 #include "geant4_application/Biasing.h"
+#include "geant4_application/DataModel.h"
 #include "geant4_application/RunAction.h"
 #include <G4Step.hh>
 #include <iostream>

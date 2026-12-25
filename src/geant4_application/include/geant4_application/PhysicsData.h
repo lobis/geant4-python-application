@@ -11,10 +11,10 @@ namespace geant4_app {
 /// A cross section of the user that replaces the one of a hadronic process.
 struct UserCrossSection {
     std::string particle, process;
-    int z = 0, a = 0;                    // a = 0: the whole element
-    std::vector<double> energy, value;   // in Geant4's internal units; used inside this range only
-    bool logarithmic = false;            // interpolation
-    double factor = 1;                   // z = 0: multiply the cross section of the process instead
+    int z = 0, a = 0;                 // a = 0: the whole element
+    std::vector<double> energy, value;// in Geant4's internal units; used inside this range only
+    bool logarithmic = false;         // interpolation
+    double factor = 1;                // z = 0: multiply the cross section of the process instead
 };
 
 /// Asks the physics of the application for its data. Energies in MeV, needs an initialized
@@ -38,8 +38,8 @@ public:
     static std::map<std::map<std::string, int>, long> SampleReactions(const std::string& particle, const std::string& process, const std::string& material, double energy, long n);
 
     struct Decay {
-        double halfLife = 0;                                   // s; infinite if stable
-        std::vector<std::pair<std::string, double>> daughters; // with their probabilities
+        double halfLife = 0;                                  // s; infinite if stable
+        std::vector<std::pair<std::string, double>> daughters;// with their probabilities
     };
     /// Decay of a nuclide in its ground state or a level. Levels with half-lives below the
     /// shortest one (in s) are passed through, following their gamma transitions.

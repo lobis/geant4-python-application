@@ -5,9 +5,9 @@
 #include <G4Event.hh>
 #include <G4IonTable.hh>
 #include <G4Ions.hh>
+#include <G4LevelManager.hh>
 #include <G4Navigator.hh>
 #include <G4NistManager.hh>
-#include <G4LevelManager.hh>
 #include <G4NuclearLevelData.hh>
 #include <G4ParticleDefinition.hh>
 #include <G4ParticleTable.hh>

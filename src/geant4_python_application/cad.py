@@ -24,7 +24,6 @@ large models with a coarser tolerance.
 from __future__ import annotations
 
 import codecs
-
 import re
 import struct
 import warnings

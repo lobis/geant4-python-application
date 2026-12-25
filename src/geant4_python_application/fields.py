@@ -270,7 +270,9 @@ def read_map(
     detected = (
         "magnetic"
         if field_unit in _MAGNETIC
-        else "electric" if field_unit in _ELECTRIC else None
+        else "electric"
+        if field_unit in _ELECTRIC
+        else None
     )
     if detected is None:
         message = f"field_unit must be one of {', '.join([*_MAGNETIC, *_ELECTRIC])}"

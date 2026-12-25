@@ -52,7 +52,7 @@ public:
     }
     int branch = 0;       // from now on
     int stepBranch = 0;   // during the current step
-    double primaryWeight;// weight of the primary that this track comes from
+    double primaryWeight; // weight of the primary that this track comes from
     double importance = 1;// of the last volume that has one
     // What each biased process has left of the particle, by its number; 1 if not listed.
     std::vector<double> shares;

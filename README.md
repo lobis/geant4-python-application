@@ -195,7 +195,9 @@ with g4.Application(gdml=g4.basic_gdml, physics="FTFP_BERT") as app:
 
 from geant4_python_application import cad, io as gio, distributed as dist
 
-gdml = cad.mesh_to_gdml(*cad.cube_mesh(100.0))  # files: cad.read_mesh, cad.assembly_gdml
+gdml = cad.mesh_to_gdml(
+    *cad.cube_mesh(100.0)
+)  # files: cad.read_mesh, cad.assembly_gdml
 gio.mesh_to_vtk(mesh, edges, "mesh.vtk")
 gio.events_to_parquet(events, "events.parquet")
 gio.events_to_root(events, "events.root")  # needs uproot
@@ -210,20 +212,20 @@ start, count = dist.split_count(1000, rank, size)  # mpiexec -n 2 python run.py
 [docs/RECIPES.md](https://github.com/lobis/geant4-python-application/blob/main/docs/RECIPES.md)
 has short, complete examples for what Geant4 users often ask for:
 
-| Task                                                              | Where                                                              |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Particles from CSV, ROOT, MCPL and IAEA phase-space files         | `sources`                                                          |
-| Fluence, spectra and produced nuclides without storing events     | `app.tallies`                                                      |
-| Cross sections as tables, also of single reaction channels        | `cross_sections`                                                   |
-| Your own cross sections, and data from ENDF files                 | `app.set_cross_sections`, `endf`                                   |
-| Dose rates and other responses, with your own coefficients        | `app.tallies.fluence(..., response=)`                              |
-| Thick shields and rare processes                                  | `app.set_importances`, `set_process_biasing`, `set_weight_windows` |
-| CAD parts from STL, OBJ and PLY (and STEP, with `gmsh`)           | `cad`                                                              |
-| Magnetic and electric field maps                                  | `fields`                                                           |
-| Energy resolution, pile-up, dead time, coincidences, activity     | `response`                                                         |
-| Cosmic muons                                                      | `cosmic`                                                           |
-| Moving volumes and sources                                        | `motion`                                                           |
-| Radioactive sources with daughters, activation and cooling        | `activation`, `app.decay_data`                                     |
+| Task                                                          | Where                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Particles from CSV, ROOT, MCPL and IAEA phase-space files     | `sources`                                                          |
+| Fluence, spectra and produced nuclides without storing events | `app.tallies`                                                      |
+| Cross sections as tables, also of single reaction channels    | `cross_sections`                                                   |
+| Your own cross sections, and data from ENDF files             | `app.set_cross_sections`, `endf`                                   |
+| Dose rates and other responses, with your own coefficients    | `app.tallies.fluence(..., response=)`                              |
+| Thick shields and rare processes                              | `app.set_importances`, `set_process_biasing`, `set_weight_windows` |
+| CAD parts from STL, OBJ and PLY (and STEP, with `gmsh`)       | `cad`                                                              |
+| Magnetic and electric field maps                              | `fields`                                                           |
+| Energy resolution, pile-up, dead time, coincidences, activity | `response`                                                         |
+| Cosmic muons                                                  | `cosmic`                                                           |
+| Moving volumes and sources                                    | `motion`                                                           |
+| Radioactive sources with daughters, activation and cooling    | `activation`, `app.decay_data`                                     |
 
 ### Interactive Qt visualization
 

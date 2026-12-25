@@ -17,8 +17,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <stdexcept>
 #include <functional>
+#include <stdexcept>
 
 using namespace std;
 using namespace geant4_app;

@@ -17,13 +17,13 @@ struct TallyDefinition {
                       PulseHeight,
                       Nuclides };
     Kind kind;
-    std::string volume;              // physical or logical name
-    bool daughters = false;          // include the volumes inside of it
-    std::vector<std::string> particles;// Fluence: empty for all
-    std::vector<double> edges;       // energy bins; empty: one bin for everything
+    std::string volume;                               // physical or logical name
+    bool daughters = false;                           // include the volumes inside of it
+    std::vector<std::string> particles;               // Fluence: empty for all
+    std::vector<double> edges;                        // energy bins; empty: one bin for everything
     std::vector<double> responseEnergy, responseValue;// Fluence: weight by this function of energy
-    bool logarithmic = true;         // interpolation of the response
-    double size = 0;                 // volume for the fluence; 0: that of the geometry
+    bool logarithmic = true;                          // interpolation of the response
+    double size = 0;                                  // volume for the fluence; 0: that of the geometry
 };
 
 /// Sums over the events of a run. Errors come from the squares of what each event adds.

@@ -2,10 +2,10 @@
 #include "geant4_application/PhysicsData.h"
 #include "geant4_application/PrimaryGeneratorAction.h"
 
+#include <G4CrossSectionDataStore.hh>
 #include <G4DecayTable.hh>
 #include <G4DynamicParticle.hh>
 #include <G4Element.hh>
-#include <G4CrossSectionDataStore.hh>
 #include <G4EmCalculator.hh>
 #include <G4EmCorrections.hh>
 #include <G4EmProcessSubType.hh>
