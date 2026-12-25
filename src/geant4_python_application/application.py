@@ -248,6 +248,63 @@ class Application:
     def get_event_fields_complete(self) -> set[str]:
         return self._send_and_recv(Message("", "get_event_fields_complete", (), {}))
 
+    def set_weight_windows(self, windows, particle: str | None = None) -> Application:
+        """Make runs concentrate on the particles that matter, with weight windows.
+
+        Particles are split where they are important and thinned out where they are not.
+        Their weights make up for it, so means stay right while particles get through
+        shields that hardly any would pass otherwise. All secondaries, such as
+        electrons, inherit the weight.
+
+        ``windows`` are those that ``transport.Simulation.optimize`` returns, or a
+        dictionary of them by ``particle``, which is ``"gamma"`` or ``"neutron"``. By
+        default they are for the particle that they were made with. ``None`` switches
+        them off. Set them for the first time before the first run.
+
+        Every step and track then has a ``weight``, which ``Scoring`` and
+        ``energy_in_volume`` include. Averages over events are meaningful, but spectra
+        of the energy per event are not: the copies of a particle, which stand for
+        different events, pile up in one.
+
+        Weights never rise above 1, whatever the windows say, so that no result hangs on
+        a few heavy particles. Results that the windows were not made for are right as
+        well, but can converge more slowly than without windows, such as the energy that
+        stays in the shield.
+
+        Mind the neutrons: the default physics list and most others, but not those with
+        ``HP`` and ``Shielding``, remove neutrons older than 10 us. They only look at the
+        start of a step, and windows make steps shorter. Where slow neutrons matter with
+        such a list, lift the limit with and without windows, after ``initialize``:
+        ``command("/physics_engine/neutron/timeLimit 10 s")``.
+        """
+        if not isinstance(windows, dict):
+            windows = {particle: windows}
+        names = {"photon": "gamma", "neutron": "neutron"}
+        native = {}
+        for name, w in windows.items():
+            if w is None:
+                continue
+            if not hasattr(w, "mesh"):
+                message = f"expected weight windows, not {type(w).__name__}"
+                raise TypeError(message)
+            made_for = names.get(w.particle)
+            if None not in (name, made_for) and name != made_for:
+                message = f"these windows were made for {w.particle}s, not for '{name}'"
+                raise ValueError(message)
+            native[name or made_for or "gamma"] = (
+                [10 * x for x in w.mesh.lower],  # cm to mm
+                [10 * x for x in w.mesh.spacing],
+                list(w.mesh.shape),
+                [1e-6 * e for e in w.energy],  # eV to MeV
+                # survivors of roulette then weigh 1 at most
+                w.bounds.clip(max=1 / w.survival_ratio).ravel().tolist(),
+                float(w.upper_ratio),
+                float(w.survival_ratio),
+                int(w.max_split),
+            )
+        self._send_and_recv(Message("", "set_weight_windows", (native,), {}))
+        return self
+
     def initialize(self) -> Application:
         self._send_and_recv(Message("", "initialize", (), {}))
         return self

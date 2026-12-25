@@ -15,6 +15,7 @@
 #include "geant4_application/PhysicsList.h"
 #include "geant4_application/PrimaryGeneratorAction.h"
 #include "geant4_application/StackingAction.h"
+#include "geant4_application/WeightWindows.h"
 
 #include <filesystem>
 
@@ -26,6 +27,7 @@ class Application {
 private:
     std::unique_ptr<G4RunManager> runManager = nullptr;
     bool isInitialized = false;
+    bool hasWeightWindowPhysics = false;
 
     long randomSeed = 0;
 
@@ -54,6 +56,10 @@ public:
     void AddExtraPhysics(const std::string& constructorName);
     static std::vector<std::string> GetAvailableExtraPhysics();
     void SetupAction();
+
+    /// Replaces the weight windows of all particles; empty: none. The first ones have to be
+    /// set before the initialization.
+    void SetWeightWindows(const std::map<std::string, WeightWindowMesh>& windows);
 
     void Initialize();
     py::list Run(const py::object& primaries);

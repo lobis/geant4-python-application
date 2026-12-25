@@ -26,6 +26,8 @@ looking at [geant4_pybind](https://github.com/HaarigerHarald/geant4_pybind).
   [pybind11](https://github.com/pybind/pybind11)
 - The complete event data is available as an
   [awkward array](https://github.com/scikit-hep/awkward)
+- A second, native transport engine for photons and neutrons with features that
+  Geant4 lacks, see [below](#native-transport-engine)
 
 New to Geant4 or this package? Read the
 [Python developer guide](https://github.com/lobis/geant4-python-application/blob/main/PYTHON_DEVELOPER_GUIDE.md),
@@ -219,3 +221,38 @@ with g4.Application(gdml=g4.basic_gdml, seed=137) as app:
     app.command("/gun/energy 100 MeV")
     app.visualize()
 ```
+
+### Native transport engine
+
+`geant4_python_application.transport` is a Monte Carlo engine of its own for
+photons and neutrons. It adds what released Geant4 does not offer: criticality
+calculations, automatically generated weight windows for deep shields,
+derivatives of results with respect to materials and cross sections, point
+detectors and delta tracking. Geant4 remains the choice for charged particles and
+detailed detector response, and particles can be handed over between the two. The
+weight windows also speed up Geant4's own simulations of thick shields, see
+`Application.set_weight_windows`.
+
+```python
+from geant4_python_application import transport as mc
+
+lead = mc.Material("lead", {"Pb": 1}, density=11.35)
+front, back = (mc.ZPlane(z, boundary="vacuum") for z in (0, 10))
+wall = mc.Cylinder(20, boundary="vacuum")
+shield = mc.Cell(+front & -back & -wall, fill=lead)
+
+behind = mc.Tally.surface(back)
+simulation = mc.Simulation(
+    [shield],
+    mc.Source.point(direction=(0, 0, 1), energy=1e6),  # cm and eV
+    tallies=[behind],
+    data="/path/to/cross_sections.xml",
+)
+simulation.optimize(behind, mc.Mesh((-20, -20, 0), (20, 20, 10), (5, 5, 10)))
+print(simulation.run(relative_error=0.02).summary())
+```
+
+It reads evaluated data in OpenMC's format, which needs the `transport` extra and
+a download. See the
+[guide](https://github.com/lobis/geant4-python-application/blob/main/docs/NATIVE_TRANSPORT.md)
+for this, the validation and the limits.

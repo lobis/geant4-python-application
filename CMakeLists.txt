@@ -17,10 +17,13 @@ project(${SKBUILD_PROJECT_NAME} LANGUAGES CXX)
 
 set(PYTHON_MODULE_NAME _geant4_application)
 set(VIS_MODULE_NAME _geant4_vis)
+set(TRANSPORT_MODULE_NAME _transport)
 option(
     GEANT4_PYTHON_APPLICATION_VISUALIZATION
     "Build the interactive Geant4 Qt viewer as a separate, lazily imported module"
     OFF)
+option(GEANT4_PYTHON_APPLICATION_GEANT4
+       "Build the Geant4 modules; OFF builds only the native transport engine" ON)
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -29,6 +32,44 @@ find_package(
     Python
     COMPONENTS Interpreter Development.Module
     REQUIRED)
+
+include(FetchContent)
+
+FetchContent_Declare(
+    pybind11
+    GIT_REPOSITORY https://github.com/pybind/pybind11.git
+    GIT_TAG ${PYBIND11_VERSION}
+    DOWNLOAD_EXTRACT_TIMESTAMP 1)
+FetchContent_GetProperties(pybind11)
+if (NOT pybind11_POPULATED)
+    FetchContent_Populate(pybind11)
+    add_subdirectory(${pybind11_SOURCE_DIR} ${pybind11_BINARY_DIR}
+                     EXCLUDE_FROM_ALL)
+endif ()
+
+# The native transport engine (src/transport) uses neither Geant4 nor awkward.
+find_package(Threads REQUIRED)
+pybind11_add_module(${TRANSPORT_MODULE_NAME} MODULE
+                    "${PROJECT_SOURCE_DIR}/src/transport/module.cpp")
+target_link_libraries(${TRANSPORT_MODULE_NAME} PRIVATE pybind11::headers
+                                                       Threads::Threads)
+if (NOT MSVC AND NOT CMAKE_BUILD_TYPE MATCHES "Debug|RelWithDebInfo")
+    pybind11_strip(${TRANSPORT_MODULE_NAME})
+endif ()
+set_target_properties(
+    ${TRANSPORT_MODULE_NAME}
+    PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/${PROJECT_NAME}
+               CXX_VISIBILITY_PRESET "hidden")
+install(
+    TARGETS ${TRANSPORT_MODULE_NAME}
+    LIBRARY DESTINATION ${PROJECT_NAME}
+    RUNTIME DESTINATION ${PROJECT_NAME}
+    ARCHIVE DESTINATION ${PROJECT_NAME})
+
+if (NOT GEANT4_PYTHON_APPLICATION_GEANT4)
+    message(STATUS "Building the native transport engine only, without Geant4")
+    return()
+endif ()
 
 if (GEANT4_PYTHON_APPLICATION_VISUALIZATION)
     # The viewer module and the physics module must share one Geant4 (its
@@ -57,13 +98,13 @@ if (NOT Geant4_FOUND)
             "'pip install .' or 'pip install -e .' in a clone), which needs a "
             "Geant4 installation: set CMAKE_PREFIX_PATH or Geant4_DIR to it. "
             "To use the package without installing Geant4, install a prebuilt "
-            "wheel instead: pip install geant4-python-application")
+            "wheel instead: pip install geant4-python-application. To build only "
+            "the native transport engine, which does not use Geant4, add "
+            "-Ccmake.define.GEANT4_PYTHON_APPLICATION_GEANT4=OFF")
 endif ()
 
 message(STATUS "Using Geant4 ${Geant4_VERSION} from ${Geant4_DIR}")
 message(STATUS "Using Python ${Python_VERSION} from ${Python_EXECUTABLE}")
-
-include(FetchContent)
 
 FetchContent_Declare(
     awkward-headers
@@ -74,18 +115,6 @@ if (NOT awkward-headers_POPULATED)
     FetchContent_Populate(awkward-headers)
     add_subdirectory(${awkward-headers_SOURCE_DIR}
                      ${awkward-headers_BINARY_DIR} EXCLUDE_FROM_ALL)
-endif ()
-
-FetchContent_Declare(
-    pybind11
-    GIT_REPOSITORY https://github.com/pybind/pybind11.git
-    GIT_TAG ${PYBIND11_VERSION}
-    DOWNLOAD_EXTRACT_TIMESTAMP 1)
-FetchContent_GetProperties(pybind11)
-if (NOT pybind11_POPULATED)
-    FetchContent_Populate(pybind11)
-    add_subdirectory(${pybind11_SOURCE_DIR} ${pybind11_BINARY_DIR}
-                     EXCLUDE_FROM_ALL)
 endif ()
 
 # Geant4 libraries that link Qt directly, or reach it through each other (the

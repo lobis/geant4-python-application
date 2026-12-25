@@ -87,6 +87,36 @@ jobs:
         run: |
           python -m pytest -vv --reruns 3 --reruns-delay 30 --only-rerun "(?i)http|timeout|connection|socket|resolve"
 
+  native-transport:
+    name: Native transport engine without Geant4 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        python-version: ["3.9", "3.13"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Setup CMake
+        uses: lukka/get-cmake@v3.30.3
+
+      - name: pip install only the native engine
+        run: |
+          ./tools/ci/retry.sh python -m pip install ".[transport,test]" -Ccmake.define.GEANT4_PYTHON_APPLICATION_GEANT4=OFF
+
+      - name: Run tests
+        run: |
+          python -m pytest -vv tests/test_transport*.py
+
   build-geant4:
     name: Build Geant4 on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

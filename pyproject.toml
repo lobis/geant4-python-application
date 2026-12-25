@@ -75,12 +75,17 @@ write_to = "src/geant4_python_application/_version.py"
 gui = [
     "PyQt5-Qt5>=5.15.2,<5.16",
 ]
+# Reads the evaluated nuclear and atomic data of the native transport engine.
+transport = [
+    "h5py",
+]
 dev = [
     "boost_histogram",
     "hist",
     "uproot",
 ]
 test = [
+    "h5py",
     "pytest",
     "pytest-xdist",
     "pytest-timeout",
