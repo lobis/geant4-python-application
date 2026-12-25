@@ -319,6 +319,9 @@ class TallyResult(Estimate):
         trends are judged over the second half of the run; all checks fail if it had
         too few steps (runs of fewer than 4000 histories). They do not apply to
         criticality calculations, whose cycles are all alike.
+
+        The two checks of the figure of merit depend on the elapsed time: other work
+        on the computer can make them fail, above all in runs of less than a second.
         """
         limit = 0.05 if self.tally.kind == "point" else 0.1
         n = np.array([t[0] for t in self.trend], dtype=float)

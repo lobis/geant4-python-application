@@ -7,9 +7,11 @@ room for platforms whose math functions round differently.
 
 from __future__ import annotations
 
+import itertools
 import math
 import pickle
 import signal
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -758,7 +760,16 @@ def test_confidence_intervals_cover_the_truth(mode):
         assert abs(covered - probability) < 4 * spread
 
 
-def test_statistical_checks():
+def set_clock(monkeypatch, slowdown):
+    """Let every step take a second, and each one ``slowdown`` longer than the last."""
+    ticks = itertools.accumulate(1 + slowdown * i for i in itertools.count())
+    clock = SimpleNamespace(monotonic=ticks.__next__)
+    monkeypatch.setattr(mc.simulation, "time", clock)
+
+
+def test_statistical_checks(monkeypatch):
+    # the figure of merit is per second, and a busy computer has no steady speed
+    set_clock(monkeypatch, slowdown=0)
     medium = one_group(0.5)
     flux = Tally.cell(ball(medium, 3), name="flux in the ball")
     result = simulate(flux.cells, None, [flux], 50_000)[flux]
@@ -773,6 +784,17 @@ def test_statistical_checks():
     detector = Tally.detector([(0, 0, 2)])
     result = simulate([ball(medium, 9)], None, [detector], 50_000)[detector]
     assert not all(result.checks().values())
+
+
+def test_figure_of_merit_checks(monkeypatch):
+    flux = Tally.cell(ball(one_group(0.5), 3))
+    checks = {}
+    for slowdown in (0, 0.02, 1):
+        set_clock(monkeypatch, slowdown)
+        checks[slowdown] = simulate(flux.cells, None, [flux], 50_000)[flux].checks()
+    failed = {s: {c for c, ok in checks[s].items() if not ok} for s in checks}
+    trend, constant = "figure of merit has no trend", "figure of merit is constant"
+    assert failed == {0: set(), 0.02: {trend}, 1: {trend, constant}}
 
 
 # Reproducibility -----------------------------------------------------------

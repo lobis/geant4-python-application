@@ -39,10 +39,14 @@ jobs:
         with:
           auto-update-conda: true
           python-version: 3.12
+          # mixing in the packages of "defaults" gives mismatched compilers
+          channels: conda-forge
+          conda-remove-defaults: "true"
+          channel-priority: strict
 
       - name: Install Geant4 and cmake using conda
         run: |
-          ./tools/ci/retry.sh conda install -y -c conda-forge cmake ninja freetype geant4=${{ env.GEANT4_VERSION }}
+          ./tools/ci/retry.sh conda install -y -c conda-forge cmake ninja freetype "geant4=${{ env.GEANT4_VERSION }}=noqt*"
 
       - name: Install additional dependencies (Ubuntu)
         if: matrix.os == 'ubuntu-latest'
@@ -53,8 +57,10 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: |
           # macos-latest is Apple Silicon; clang_osx-64 would build an x86_64
-          # module that the arm64 Python cannot load.
-          ./tools/ci/retry.sh conda install -y -c conda-forge clang_osx-arm64
+          # module that the arm64 Python cannot load. The C++ package (clangxx)
+          # sets CXX to a compiler that uses conda's linker; with clang_osx-arm64
+          # alone CMake may find a bare clang++, which Xcode's linker refuses.
+          ./tools/ci/retry.sh conda install -y -c conda-forge clangxx_osx-arm64
 
       - name: Print versions
         run: |
