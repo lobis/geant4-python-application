@@ -130,7 +130,9 @@ scattering with `elastic_angles=True`. Files with R-matrix limited resonances
 A fluence tally can be folded with a `response`, a pair of energies (keV) and values.
 For dose rates, give the fluence-to-dose conversion coefficients that you work to: the
 package comes without tables of them. With the values equal to the energies, as here,
-the result is the energy fluence.
+the result is the energy fluence. Particles with energies outside of the table do not
+count. With coefficients in pSv cm2 the result is in pSv per source particle, which
+times the particles of the source per second is a dose rate.
 
 ```python
 energies = [10, 10_000]
