@@ -39,10 +39,14 @@ jobs:
         with:
           auto-update-conda: true
           python-version: 3.12
+          # mixing in the packages of "defaults" gives mismatched compilers
+          channels: conda-forge
+          conda-remove-defaults: "true"
+          channel-priority: strict
 
       - name: Install Geant4 and cmake using conda
         run: |
-          ./tools/ci/retry.sh conda install -y -c conda-forge cmake ninja freetype geant4=${{ env.GEANT4_VERSION }}
+          ./tools/ci/retry.sh conda install -y -c conda-forge cmake ninja freetype "geant4=${{ env.GEANT4_VERSION }}=noqt*"
 
       - name: Install additional dependencies (Ubuntu)
         if: matrix.os == 'ubuntu-latest'
@@ -53,8 +57,10 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: |
           # macos-latest is Apple Silicon; clang_osx-64 would build an x86_64
-          # module that the arm64 Python cannot load.
-          ./tools/ci/retry.sh conda install -y -c conda-forge clang_osx-arm64
+          # module that the arm64 Python cannot load. The C++ package (clangxx)
+          # sets CXX to a compiler that uses conda's linker; with clang_osx-arm64
+          # alone CMake may find a bare clang++, which Xcode's linker refuses.
+          ./tools/ci/retry.sh conda install -y -c conda-forge clangxx_osx-arm64
 
       - name: Print versions
         run: |
@@ -86,6 +92,36 @@ jobs:
       - name: Run tests
         run: |
           python -m pytest -vv --reruns 3 --reruns-delay 30 --only-rerun "(?i)http|timeout|connection|socket|resolve"
+
+  native-transport:
+    name: Native transport engine without Geant4 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
+        python-version: ["3.9", "3.13"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Setup CMake
+        uses: lukka/get-cmake@v3.30.3
+
+      - name: pip install only the native engine
+        run: |
+          ./tools/ci/retry.sh python -m pip install ".[transport,test]" -Ccmake.define.GEANT4_PYTHON_APPLICATION_GEANT4=OFF
+
+      - name: Run tests
+        run: |
+          python -m pytest -vv tests/test_transport*.py
 
   build-geant4:
     name: Build Geant4 on ${{ matrix.os }}
@@ -195,6 +231,17 @@ jobs:
           - "3.11"
           - "3.12"
           - "3.13"
+        # ubuntu-latest (26.04) does not have these versions any more
+        exclude:
+          - os: ubuntu-latest
+            python-version: "3.8"
+          - os: ubuntu-latest
+            python-version: "3.9"
+        include:
+          - os: ubuntu-24.04
+            python-version: "3.8"
+          - os: ubuntu-24.04
+            python-version: "3.9"
 
     steps:
       - name: Checkout

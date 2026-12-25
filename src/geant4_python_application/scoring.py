@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 import awkward as ak
 import numpy as np
 
+from geant4_python_application.events import weighted_energy
+
 if TYPE_CHECKING:
     from geant4_python_application.application import Application
 
@@ -75,9 +77,12 @@ class Scoring:
 
     @staticmethod
     def energy_deposit(events: ak.Array, volume: str | None = None) -> ak.Array:
-        """Return deposited energy in keV for each event."""
+        """Return deposited energy in keV for each event.
+
+        With weight windows, only the mean over the events is meaningful.
+        """
         steps = events.track.step
-        energy = steps.energy
+        energy = weighted_energy(steps)
         if volume is not None:
             energy = energy[steps.volume == volume]
         return ak.sum(ak.flatten(energy, axis=-1), axis=1)
@@ -100,7 +105,7 @@ class Scoring:
         Positions are in millimetres and mesh values are deposited energy in keV.
         """
         hits = Scoring.hits(events, volume)
-        weights = ak.to_numpy(ak.flatten(hits.energy, axis=None))
+        weights = ak.to_numpy(ak.flatten(weighted_energy(hits), axis=None))
         if len(weights) == 0:
             shape = (bins, bins, bins) if isinstance(bins, int) else bins
             return np.zeros(shape), (np.array([]), np.array([]), np.array([]))

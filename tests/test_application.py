@@ -3,13 +3,8 @@ from __future__ import annotations
 import awkward as ak
 import numpy as np
 import pytest
-import requests
 
 from geant4_python_application import Application, basic_gdml
-
-complex_gdml = requests.get(
-    "https://raw.githubusercontent.com/rest-for-physics/restG4/dc3a8f42cea4978206a13325261fa85ec1b26261/examples/13.IAXO/geometry/setup.gdml"
-).text
 
 
 def test_missing_setup():
@@ -97,7 +92,7 @@ def test_event_data_is_cleared():
 
 
 @pytest.mark.parametrize("n_threads", [0, 1, 4])
-def test_complex_gdml(n_threads):
+def test_complex_gdml(n_threads, complex_gdml):
     if n_threads > 0 and not Application.multithreading_available():
         pytest.skip("linked Geant4 runtime was built without multithreading")
     with Application(gdml=complex_gdml, n_threads=n_threads) as app:
@@ -126,12 +121,12 @@ def test_python_thread_safety():
                 future.result()
 
 
-def test_fields():
+def test_fields(complex_gdml):
     with Application(gdml=complex_gdml, seed=1000) as app:
         app.detector.sensitive_volumes = {"gasVolume"}
 
         fields = app.get_event_fields_complete()
-        assert len(fields) == 25
+        assert len(fields) == 26
         app.set_event_fields(fields)
 
         app.command("/gun/particle neutron")

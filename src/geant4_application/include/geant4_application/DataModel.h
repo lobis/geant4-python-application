@@ -142,6 +142,7 @@ struct Builders {
     StepFieldBuilder<double> step_energy;
     StepFieldBuilder<double> step_time;
     StepFieldBuilder<double> step_track_kinetic_energy;
+    StepFieldBuilder<double> step_weight;
     StepStringBuilder step_process;
     StepStringBuilder step_process_type;
     StepStringBuilder step_volume;

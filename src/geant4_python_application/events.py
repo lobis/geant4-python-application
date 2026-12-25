@@ -5,16 +5,25 @@ import numpy as np
 import vector
 
 
+def weighted_energy(steps) -> ak.Array:
+    """Deposited energies, times the weights if they were recorded.
+
+    Weights differ from 1 in simulations with weight windows only. The mean over many
+    events is right then, but not the distribution of single events.
+    """
+    return steps.energy * steps.weight if "weight" in steps.fields else steps.energy
+
+
 class EventRecord(ak.Record):
     def energy_in_volume(self, volume: str) -> float:
-        energy = self.track.step.energy[self.track.step.volume == volume]
+        energy = weighted_energy(self.track.step)[self.track.step.volume == volume]
         # collapse to a scalar
         return ak.sum(energy)
 
 
 class EventArray(ak.Array):
     def energy_in_volume(self, volume: str) -> ak.Array:
-        energy = self.track.step.energy[self.track.step.volume == volume]
+        energy = weighted_energy(self.track.step)[self.track.step.volume == volume]
         # collapse to an array of scalars (one per event)
         return ak.sum(ak.flatten(energy, axis=-1), axis=1)
 
@@ -25,7 +34,9 @@ class EventArray(ak.Array):
             hits = hits[hits.volume == volume]
         # Keep available hit fields; event-field selection may omit time or position.
         fields = [
-            field for field in ("position", "time", "energy") if field in hits.fields
+            field
+            for field in ("position", "time", "energy", "weight")
+            if field in hits.fields
         ]
         hits = hits[fields]
         return ak.Array(hits, with_name="Geant4Hits")
@@ -34,6 +45,9 @@ class EventArray(ak.Array):
 class HitsRecord(ak.Record):
     # This is really expensive!
     def electrons(self, work_function: float = 20.0 / 1e3) -> ak.Array:
+        if "weight" in self.fields and ak.any(self.weight != 1):
+            message = "hits of a run with weight windows do not have whole electrons"
+            raise ValueError(message)
         n_electrons = np.round(self.energy / work_function)
         return ak.flatten(
             ak.Array(

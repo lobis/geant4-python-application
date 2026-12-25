@@ -3,13 +3,8 @@ from __future__ import annotations
 import awkward as ak
 import numpy as np
 import pytest
-import requests
 
 from geant4_python_application import Application, basic_gdml
-
-complex_gdml = requests.get(
-    "https://raw.githubusercontent.com/rest-for-physics/restG4/dc3a8f42cea4978206a13325261fa85ec1b26261/examples/13.IAXO/geometry/setup.gdml"
-).text
 
 
 @pytest.mark.parametrize("n_threads", [0, 4])

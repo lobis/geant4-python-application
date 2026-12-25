@@ -25,7 +25,7 @@ std::unordered_set<std::string> Application::eventFieldsComplete = {
         "track_initial_position", "track_initial_momentum",                                            //
         "track_particle", "track_particle_type", "track_creator_process", "track_creator_process_type",//
         "track_children_ids", "track_weight",                                                          //
-        "step_energy", "step_time", "step_track_kinetic_energy",                                       //
+        "step_energy", "step_time", "step_track_kinetic_energy", "step_weight",                        //
         "step_process", "step_process_type",                                                           //
         "step_volume", "step_volume_post", "step_nucleus",                                             //
         "step_position", "step_momentum"                                                               //
@@ -108,6 +108,9 @@ void InsertEventBegin(const G4Event* event, Builders& builder) {
         if (builder.fields.find("step_time") != builder.fields.end()) {
             builder.step_time.begin_list();
         }
+        if (builder.fields.find("step_weight") != builder.fields.end()) {
+            builder.step_weight.begin_list();
+        }
         if (builder.fields.find("step_track_kinetic_energy") != builder.fields.end()) {
             builder.step_track_kinetic_energy.begin_list();
         }
@@ -183,6 +186,9 @@ void InsertEventEnd(const G4Event*, Builders& builder) {
         if (builder.fields.find("step_time") != builder.fields.end()) {
             builder.step_time.end_list();
         }
+        if (builder.fields.find("step_weight") != builder.fields.end()) {
+            builder.step_weight.end_list();
+        }
         if (builder.fields.find("step_track_kinetic_energy") != builder.fields.end()) {
             builder.step_track_kinetic_energy.end_list();
         }
@@ -217,6 +223,9 @@ void InsertTrackBegin(const G4Track* track, Builders& builder) {
     }
     if (builder.fields.find("step_time") != builder.fields.end()) {
         builder.step_time.content().begin_list();
+    }
+    if (builder.fields.find("step_weight") != builder.fields.end()) {
+        builder.step_weight.content().begin_list();
     }
     if (builder.fields.find("step_track_kinetic_energy") != builder.fields.end()) {
         builder.step_track_kinetic_energy.content().begin_list();
@@ -257,6 +266,9 @@ void InsertTrackEnd(const G4Track* track, Builders& builder) {
     }
     if (builder.fields.find("step_time") != builder.fields.end()) {
         builder.step_time.content().end_list();
+    }
+    if (builder.fields.find("step_weight") != builder.fields.end()) {
+        builder.step_weight.content().end_list();
     }
     if (builder.fields.find("step_track_kinetic_energy") != builder.fields.end()) {
         builder.step_track_kinetic_energy.content().end_list();
@@ -352,6 +364,10 @@ void InsertStep(const G4Step* step, Builders& builder) {
     }
     if (builder.fields.find("step_time") != builder.fields.end()) {
         builder.step_time.content().content().append(stepPost->GetGlobalTime() / units::time);
+    }
+    if (builder.fields.find("step_weight") != builder.fields.end()) {
+        // of the particle during the step; weight windows change it at the end
+        builder.step_weight.content().content().append(stepPre->GetWeight());
     }
     if (builder.fields.find("step_position") != builder.fields.end()) {
         builder.step_position.content().content().append(stepPost->GetPosition() / units::length);
@@ -488,6 +504,9 @@ py::object SnapshotBuilder(Builders& builder) {
     }
     if (builder.fields.find("step_time") != builder.fields.end()) {
         snapshot["step_time"] = snapshot_builder(builder.step_time);
+    }
+    if (builder.fields.find("step_weight") != builder.fields.end()) {
+        snapshot["step_weight"] = snapshot_builder(builder.step_weight);
     }
     if (builder.fields.find("step_track_kinetic_energy") != builder.fields.end()) {
         snapshot["step_track_kinetic_energy"] = snapshot_builder(builder.step_track_kinetic_energy);

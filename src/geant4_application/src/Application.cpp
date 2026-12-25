@@ -27,6 +27,7 @@
 #include <G4RunManager.hh>
 #include <G4RunManagerFactory.hh>
 #include <G4ScoringManager.hh>
+#include <G4StateManager.hh>
 #include <G4VModularPhysicsList.hh>
 
 #include <algorithm>
@@ -162,6 +163,27 @@ void Application::AddExtraPhysics(const string& constructorName) {
     modular->RegisterPhysics(ctor);
 }
 
+void Application::SetWeightWindows(const map<string, WeightWindowMesh>& windows) {
+    for (const auto& [particle, mesh]: windows) {
+        if (particle != "gamma" && particle != "neutron") {
+            throw invalid_argument("Weight windows are available for 'gamma' and 'neutron', not for '" + particle + "'");
+        }
+        mesh.Validate();
+    }
+    if (!windows.empty() && !hasWeightWindowPhysics) {
+        if (G4StateManager::GetStateManager()->GetCurrentState() != G4State_PreInit) {
+            throw runtime_error("Set weight windows before the application is initialized, that is before the first run");
+        }
+        if (runManager == nullptr || runManager->GetUserPhysicsList() == nullptr) {
+            throw runtime_error("Setup physics before setting weight windows");
+        }
+        if (dynamic_cast<const G4VModularPhysicsList*>(runManager->GetUserPhysicsList()) == nullptr) {
+            throw runtime_error("Weight windows require a modular physics list");
+        }
+    }
+    WeightWindowProcess::windows = windows;
+}
+
 void Application::SetupAction() {
     if (G4RunManager::GetRunManager() == nullptr) {
         throw runtime_error("The run manager needs to be set up before the action initialization");
@@ -230,6 +252,17 @@ void Application::Initialize() {
 
     SetupRandomEngine();
 
+    if (!WeightWindowProcess::windows.empty()) {
+        if (G4StateManager::GetStateManager()->GetCurrentState() != G4State_PreInit) {
+            throw runtime_error("Weight windows need the application to be initialized with initialize() or run(), not with a command");
+        }
+        // after all other constructors, so that its process comes after all others: it
+        // changes the weight that they have to see
+        auto* physics = const_cast<G4VUserPhysicsList*>(runManager->GetUserPhysicsList());
+        dynamic_cast<G4VModularPhysicsList&>(*physics).RegisterPhysics(new WeightWindowPhysics);
+        hasWeightWindowPhysics = true;
+    }
+
     runManager->Initialize();
     isInitialized = true;
 
@@ -246,6 +279,14 @@ py::list Application::Run(const py::object& primaries) {
     }
     if (eventFields.empty()) {
         throw runtime_error("Event fields cannot be empty");
+    }
+    if (!WeightWindowProcess::windows.empty()) {
+        // tracks and steps mean nothing then without their weights
+        for (const string kind: {"step_", "track_"}) {
+            if (any_of(eventFields.begin(), eventFields.end(), [&](const string& field) { return field.rfind(kind, 0) == 0; })) {
+                eventFields.insert(kind + "weight");
+            }
+        }
     }
     PrimaryGeneratorAction::ClearAwkwardPrimaries();
 

@@ -24,6 +24,13 @@ PYBIND11_MODULE(_geant4_application, m) {
             .def("setup_physics", &Application::SetupPhysics,
                  py::arg("physics_list") = "custom", py::arg("optical") = false)
             .def_static("available_physics_lists", &Application::GetAvailablePhysicsLists)
+            .def("set_weight_windows", [](Application& app, const std::map<std::string, std::tuple<std::array<double, 3>, std::array<double, 3>, std::array<int, 3>, std::vector<double>, std::vector<double>, double, double, int>>& windows) {
+                std::map<std::string, WeightWindowMesh> meshes;
+                for (const auto& [particle, w]: windows) {
+                    const auto& [lower, spacing, shape, energy, bounds, upper, survival, split] = w;
+                    meshes[particle] = {lower, spacing, shape, energy, bounds, upper, survival, split};
+                }
+                app.SetWeightWindows(meshes); }, py::arg("windows"))
             .def("add_physics", &Application::AddExtraPhysics, py::arg("constructor_name"))
             .def_static("available_extra_physics", &Application::GetAvailableExtraPhysics)
             .def("setup_action", &Application::SetupAction)

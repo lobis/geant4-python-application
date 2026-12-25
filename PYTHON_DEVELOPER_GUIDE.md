@@ -2147,6 +2147,7 @@ So `events.track.step.energy` has three levels of nesting: event, track, step.
 | `step_position`               | position at the end of the step (`x`, `y`, `z`)                   | mm      |
 | `step_momentum`               | **unit direction** at the end of the step (`px`, `py`, `pz`)      |         |
 | `step_track_kinetic_energy`   | kinetic energy at the end of the step                             | keV     |
+| `step_weight`                 | weight during the step (1 unless weight windows are used)         |         |
 | `step_process`                | process that limited the step, e.g. `"eIoni"`, `"Transportation"` |         |
 | `step_process_type`           | its category, e.g. `"Electromagnetic"`                            |         |
 | `step_volume`                 | physical volume the step was in (its start point)                 |         |

@@ -52,7 +52,7 @@ repos:
     hooks:
       - id: codespell
         exclude: \.ipynb$|Gemfile\.lock$
-        args: [-Lnd, -w]
+        args: ["-Lnd,te,fom", -w] # te: tellurium, fom: figure of merit
 
   - repo: https://github.com/pre-commit/pygrep-hooks
     rev: v1.10.0
