@@ -26,9 +26,10 @@ exists.
 | DICOM/medical                | Partial            | GDML medical geometries and dose post-processing; no DICOM image/voxel pipeline                                                   |
 
 Some capabilities that Geant4 itself lacks (criticality, generation of weight
-windows, derivatives of results, point detectors) come from a separate photon and
-neutron engine in this package, see [NATIVE_TRANSPORT.md](NATIVE_TRANSPORT.md).
-Geant4 simulations can use its weight windows, but not the others.
+windows, derivatives of results, point detectors) come from a separate photon
+and neutron engine in this package, see
+[NATIVE_TRANSPORT.md](NATIVE_TRANSPORT.md). Geant4 simulations can use its
+weight windows, but not the others.
 
 ## Binding work still required
 

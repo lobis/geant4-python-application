@@ -1852,7 +1852,7 @@ def slopes(parameter):
         lambda: run_photons(energy=mc.discrete([1e5, 1e6], [1, NAN])),
         lambda: mc.Sphere(-1),
         lambda: mc.Sphere(NAN),
-        lambda: mc.Sphere(1, boundary="vacum"),
+        lambda: mc.Sphere(1, boundary="vacuum"),
         lambda: mc.Plane((0, 0, 0), 1),
         lambda: mc.Quadric([1, 2, 3]),
         lambda: mc.box((1, 0, 0), (0, 1, 1)),

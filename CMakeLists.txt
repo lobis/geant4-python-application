@@ -23,7 +23,8 @@ option(
     "Build the interactive Geant4 Qt viewer as a separate, lazily imported module"
     OFF)
 option(GEANT4_PYTHON_APPLICATION_GEANT4
-       "Build the Geant4 modules; OFF builds only the native transport engine" ON)
+       "Build the Geant4 modules; OFF builds only the native transport engine"
+       ON)
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

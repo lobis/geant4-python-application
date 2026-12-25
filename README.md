@@ -228,10 +228,10 @@ with g4.Application(gdml=g4.basic_gdml, seed=137) as app:
 photons and neutrons. It adds what released Geant4 does not offer: criticality
 calculations, automatically generated weight windows for deep shields,
 derivatives of results with respect to materials and cross sections, point
-detectors and delta tracking. Geant4 remains the choice for charged particles and
-detailed detector response, and particles can be handed over between the two. The
-weight windows also speed up Geant4's own simulations of thick shields, see
-`Application.set_weight_windows`.
+detectors and delta tracking. Geant4 remains the choice for charged particles
+and detailed detector response, and particles can be handed over between the
+two. The weight windows also speed up Geant4's own simulations of thick shields,
+see `Application.set_weight_windows`.
 
 ```python
 from geant4_python_application import transport as mc
@@ -252,7 +252,7 @@ simulation.optimize(behind, mc.Mesh((-20, -20, 0), (20, 20, 10), (5, 5, 10)))
 print(simulation.run(relative_error=0.02).summary())
 ```
 
-It reads evaluated data in OpenMC's format, which needs the `transport` extra and
-a download. See the
+It reads evaluated data in OpenMC's format, which needs the `transport` extra
+and a download. See the
 [guide](https://github.com/lobis/geant4-python-application/blob/main/docs/NATIVE_TRANSPORT.md)
 for this, the validation and the limits.

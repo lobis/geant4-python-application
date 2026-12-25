@@ -5,20 +5,20 @@ package. It is written from scratch in C++17, does not use Geant4, and
 transports photons and neutrons. It complements Geant4 rather than replacing it:
 use it for questions that released Geant4 (checked for 11.4.3) does not answer
 by itself, and Geant4 for everything that needs charged particles, hadronic
-physics, optical photons or detailed detector response. [The two can be
-combined](#with-geant4).
+physics, optical photons or detailed detector response.
+[The two can be combined](#with-geant4).
 
-| Capability                                         | Released Geant4 11.4.3                                                                                                 | Native engine                                                                             |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Multiplication factor k                            | No k-eigenvalue mode; done with external codes such as G4-STORK                                                        | Power iteration with source entropy and errors corrected for correlated cycles            |
-| Weight windows                                     | Applies windows that the user supplies; does not generate them                                                         | Generated automatically for a chosen tally, also [for Geant4](#windows-for-geant4)        |
-| Derivatives of results                             | None (an external work-in-progress fork differentiates Geant4 11.0.4)                                                  | With respect to densities and cross sections, in the same run as the result               |
-| Point detectors                                    | None; scorers need particles to enter or cross a volume                                                                | Photons and multigroup particles                                                          |
-| Delta (Woodcock) tracking                          | None; available for photons in the external G4HepEm. Regular navigation skips faces between voxels of equal material | Voxel grids with a density per voxel                                                      |
-| Reflective and periodic boundaries                 | No general boundary condition for all particles                                                                        | On any surface; periodic for parallel planes                                              |
-| Statistical checks, stopping at a target precision | `G4ConvergenceTester` and `G4StatAnalysis`, opt-in; stopping has to be coded                                           | On every tally; `run(relative_error=0.01)`                                                |
-| Continuing a finished run                          | Random engine state can be saved, tallies are up to the user                                                           | `save` and `load`; the result equals that of one long run                                 |
-| Results and number of threads                      | Events are reproducible; the last digits of summed tallies are not promised to be                                      | Sums are identical to the last bit                                                        |
+| Capability                                         | Released Geant4 11.4.3                                                                                               | Native engine                                                                      |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Multiplication factor k                            | No k-eigenvalue mode; done with external codes such as G4-STORK                                                      | Power iteration with source entropy and errors corrected for correlated cycles     |
+| Weight windows                                     | Applies windows that the user supplies; does not generate them                                                       | Generated automatically for a chosen tally, also [for Geant4](#windows-for-geant4) |
+| Derivatives of results                             | None (an external work-in-progress fork differentiates Geant4 11.0.4)                                                | With respect to densities and cross sections, in the same run as the result        |
+| Point detectors                                    | None; scorers need particles to enter or cross a volume                                                              | Photons and multigroup particles                                                   |
+| Delta (Woodcock) tracking                          | None; available for photons in the external G4HepEm. Regular navigation skips faces between voxels of equal material | Voxel grids with a density per voxel                                               |
+| Reflective and periodic boundaries                 | No general boundary condition for all particles                                                                      | On any surface; periodic for parallel planes                                       |
+| Statistical checks, stopping at a target precision | `G4ConvergenceTester` and `G4StatAnalysis`, opt-in; stopping has to be coded                                         | On every tally; `run(relative_error=0.01)`                                         |
+| Continuing a finished run                          | Random engine state can be saved, tallies are up to the user                                                         | `save` and `load`; the result equals that of one long run                          |
+| Results and number of threads                      | Events are reproducible; the last digits of summed tallies are not promised to be                                    | Sums are identical to the last bit                                                 |
 
 Most of these features exist in other codes, among them MCNP, OpenMC and
 Serpent. What is new is having them next to Geant4 in one Python package.
@@ -223,9 +223,9 @@ neglect that the cycles are correlated.
 
 ### Windows for Geant4
 
-Instead of handing particles over, the native engine can also tell Geant4 where to
-look. `optimize` generates weight windows, and Geant4 uses them in a simulation
-of the whole set-up with its complete physics, electrons included:
+Instead of handing particles over, the native engine can also tell Geant4 where
+to look. `optimize` generates weight windows, and Geant4 uses them in a
+simulation of the whole set-up with its complete physics, electrons included:
 
 ```python
 gdml = Path("setup.gdml").read_text()
@@ -251,26 +251,28 @@ with Application(gdml=gdml) as app:
     deposit = events.energy_in_volume("crystal")  # includes the weights
 ```
 
-Describe the same source to both. The windows need not be accurate: they decide how
-fast the result converges, not what it converges to.
-[geant4_shield.py](../examples/native_transport/geant4_shield.py) compares runs with
-and without them.
+Describe the same source to both. The windows need not be accurate: they decide
+how fast the result converges, not what it converges to.
+[geant4_shield.py](../examples/native_transport/geant4_shield.py) compares runs
+with and without them.
 
-- They pay off behind thick shields only. For the energy that 1 MeV photons leave
-  in a crystal behind iron, the same precision took as long as without windows for
-  5 cm, about 7 times less for 15 cm and more than 100 times less for 25 cm.
-- Averages over events are right, but the spectrum of the energy per event is not,
-  because copies of a particle pile up in one event. For pulse heights, use the
-  hand-over above.
-- Photons and neutrons are split, and their secondaries inherit the weight. Windows for
-  neutrons do not help with the photons that neutrons produce in the shield, and make
-  the dose from those converge more slowly.
+- They pay off behind thick shields only. For the energy that 1 MeV photons
+  leave in a crystal behind iron, the same precision took as long as without
+  windows for 5 cm, about 7 times less for 15 cm and more than 100 times less
+  for 25 cm.
+- Averages over events are right, but the spectrum of the energy per event is
+  not, because copies of a particle pile up in one event. For pulse heights, use
+  the hand-over above.
+- Photons and neutrons are split, and their secondaries inherit the weight.
+  Windows for neutrons do not help with the photons that neutrons produce in the
+  shield, and make the dose from those converge more slowly.
 - Results that the windows were not made for stay right but may converge more
   slowly. The energy deposited in the shield itself is one of them.
 - The default physics list and most others remove neutrons older than 10 µs, but
-  only check at the start of a step. Windows shorten the steps, which changes the
-  number of slow neutrons unless that limit is lifted: call `app.initialize()` and
-  then `app.command("/physics_engine/neutron/timeLimit 10 s")`, with and without
+  only check at the start of a step. Windows shorten the steps, which changes
+  the number of slow neutrons unless that limit is lifted: call
+  `app.initialize()` and then
+  `app.command("/physics_engine/neutron/timeLimit 10 s")`, with and without
   windows. The `HP` lists and `Shielding` have no such limit, nor that command.
 
 ## Validation
@@ -290,16 +292,16 @@ stated errors are honest: 95% intervals contained the true value in 93 to 96% of
 cross sections of all 423 nuclides agree to about 14 digits outside the
 unresolved resonance range.
 
-| System                               | k, native         | Native - OpenMC (pcm) |
-| ------------------------------------ | ----------------- | --------------------- |
-| Bare highly enriched uranium sphere  | 0.99971 ± 0.00024 | -16 ± 31              |
-| Bare plutonium sphere                | 0.99982 ± 0.00024 | -3 ± 30               |
-| Bare U-233 sphere                    | 1.00012 ± 0.00039 | +18 ± 46              |
-| Uranium sphere, uranium reflector    | 1.00266 ± 0.00032 | -35 ± 44              |
-| Light water pin cell                 | 1.35202 ± 0.00019 | +15 ± 28              |
-| Uranium and water sphere             | 1.04304 ± 0.00017 | -7 ± 23               |
-| Uranyl fluoride solution sphere      | 1.19552 ± 0.00016 | -5 ± 22               |
-| Graphite and uranium sphere          | 0.65201 ± 0.00029 | +35 ± 41              |
+| System                              | k, native         | Native - OpenMC (pcm) |
+| ----------------------------------- | ----------------- | --------------------- |
+| Bare highly enriched uranium sphere | 0.99971 ± 0.00024 | -16 ± 31              |
+| Bare plutonium sphere               | 0.99982 ± 0.00024 | -3 ± 30               |
+| Bare U-233 sphere                   | 1.00012 ± 0.00039 | +18 ± 46              |
+| Uranium sphere, uranium reflector   | 1.00266 ± 0.00032 | -35 ± 44              |
+| Light water pin cell                | 1.35202 ± 0.00019 | +15 ± 28              |
+| Uranium and water sphere            | 1.04304 ± 0.00017 | -7 ± 23               |
+| Uranyl fluoride solution sphere     | 1.19552 ± 0.00016 | -5 ± 22               |
+| Graphite and uranium sphere         | 0.65201 ± 0.00029 | +35 ± 41              |
 
 **Photons, against OpenMC.** Energy deposition and leakage of spheres of water,
 iron and lead at 0.1, 1 and 10 MeV agree within statistical errors of 0.05 to
@@ -319,16 +321,16 @@ for iron.
 **Weight windows in Geant4**, against Geant4 11.2.2 without them. Runs of equal
 length, 45 s each:
 
-| 1 MeV photons on iron, energy in a NaI crystal behind it | With windows (keV)  | Without (keV)   |
-| -------------------------------------------------------- | ------------------- | --------------- |
-| 5 cm                                                     | 87.46 ± 0.33        | 88.36 ± 0.34    |
-| 15 cm                                                    | 1.277 ± 0.016       | 1.270 ± 0.042   |
-| 25 cm                                                    | 0.01534 ± 0.00034   | 0.027 ± 0.006   |
+| 1 MeV photons on iron, energy in a NaI crystal behind it | With windows (keV) | Without (keV) |
+| -------------------------------------------------------- | ------------------ | ------------- |
+| 5 cm                                                     | 87.46 ± 0.33       | 88.36 ± 0.34  |
+| 15 cm                                                    | 1.277 ± 0.016      | 1.270 ± 0.042 |
+| 25 cm                                                    | 0.01534 ± 0.00034  | 0.027 ± 0.006 |
 
 At 25 cm the hand-over from the native engine gives 0.0148 ± 0.0002. The energy
 spectrum of the photons entering the crystal agrees as well, and so does that of
-neutrons behind 15 cm of water, to 1 to 2% in seven bins from thermal energies to
-2 MeV.
+neutrons behind 15 cm of water, to 1 to 2% in seven bins from thermal energies
+to 2 MeV.
 
 Geometry read from GDML assigned over 130,000 points to the same volumes as
 Geant4, except inside spheres with a theta cut. There the exact solution agrees
