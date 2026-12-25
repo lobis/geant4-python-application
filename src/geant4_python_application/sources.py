@@ -23,7 +23,7 @@ from typing import Any, Callable, Mapping, Sequence
 import awkward as ak
 import numpy as np
 
-from geant4_python_application import _random
+from geant4_python_application import _arrays, _random
 from geant4_python_application.transport._isotopes import SYMBOLS
 
 # Size of each unit in those of the package: keV, cm and us.
@@ -761,7 +761,7 @@ def _assemble(fields: dict[str, np.ndarray]) -> ak.Array:
             raise ValueError(msg)
 
     record = {
-        name: ak.Array(fields[name])
+        name: _arrays.from_numpy(fields[name])
         for name in ("particle", "pdg", "energy", "time", "weight", "userflags")
         if name in fields
     }
@@ -1085,7 +1085,8 @@ def _write_root(path: Path, columns: dict[str, np.ndarray], tree: str) -> None:
             out.extend(branches)
 
 
-# --- MCPL: T. Kittelmann et al., Comput. Phys. Commun. 218 (2017) 17, appendices A, B
+# --- MCPL: T. Kittelmann et al., Computer Physics Communications 218 (2017) 17,
+# appendices A, B
 
 
 def _mcpl_header(file, path: Path) -> dict[str, Any]:

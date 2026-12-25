@@ -32,7 +32,7 @@ from typing import Callable, Sequence
 import awkward as ak
 import numpy as np
 
-from geant4_python_application import _random
+from geant4_python_application import _arrays, _random
 from geant4_python_application.transport import _checks
 
 _FWHM = 2 * math.sqrt(2 * math.log(2))  # of a Gaussian, in standard deviations
@@ -365,7 +365,7 @@ def hits(
         )
     fields = {
         "event": event[opens][keep],
-        "volume": names[detector[opens]][keep],
+        "volume": _arrays.from_numpy(names[detector[opens]][keep]),
         "time": (time[opens] + delay / total)[keep],
         "energy": total[keep],
     }

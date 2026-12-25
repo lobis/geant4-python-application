@@ -83,8 +83,12 @@ def events_to_root(
         if "id" in events.fields
         else np.arange(len(events))
     )
+    branches = {"id": ids, "edep_keV": edep}
     with uproot.recreate(out) as f:
-        f[treename] = {"id": ids, "edep_keV": edep}
+        # a TTree; newer uproot writes an RNTuple for f[treename] = branches
+        tree = f.mktree(treename, {name: v.dtype for name, v in branches.items()})
+        if len(ids):
+            tree.extend(branches)
     return out
 
 
