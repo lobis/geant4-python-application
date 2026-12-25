@@ -8,6 +8,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -55,12 +56,15 @@ private:
     G4int run = -1, event = -1, splits = 0;// copies made in the current event
 };
 
-/// Attaches the process to the particles that can have windows.
-class WeightWindowPhysics : public G4VPhysicsConstructor {
+/// Attaches the processes that this package adds, after those of the physics list.
+class ExtraProcesses : public G4VPhysicsConstructor {
 public:
-    WeightWindowPhysics() : G4VPhysicsConstructor("WeightWindowPhysics") {}
+    ExtraProcesses() : G4VPhysicsConstructor("ExtraProcesses") {}
     void ConstructParticle() override {}
     void ConstructProcess() override;
+
+    /// Particles that can have weight windows; fixed by the initialization.
+    static std::set<std::string> windowParticles;
 };
 
 }// namespace geant4_app

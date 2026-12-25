@@ -11,10 +11,13 @@
 #include "pybind11/stl.h"
 
 #include "geant4_application/ActionInitialization.h"
+#include "geant4_application/Biasing.h"
 #include "geant4_application/DetectorConstruction.h"
+#include "geant4_application/PhysicsData.h"
 #include "geant4_application/PhysicsList.h"
 #include "geant4_application/PrimaryGeneratorAction.h"
 #include "geant4_application/StackingAction.h"
+#include "geant4_application/Tallies.h"
 #include "geant4_application/WeightWindows.h"
 
 #include <filesystem>
@@ -27,12 +30,20 @@ class Application {
 private:
     std::unique_ptr<G4RunManager> runManager = nullptr;
     bool isInitialized = false;
-    bool hasWeightWindowPhysics = false;
+    bool hasExtraProcesses = false;
+    bool hasPhysicsTables = false;
+    std::string initializationFailure;
 
     long randomSeed = 0;
 
     static Application* pInstance;
     void SetupRandomEngine();
+    static void RecordWeights();
+    static bool HasPulseHeights();
+    static void PrepareRun();
+    static bool HasBiasing();
+    /// Throws unless processes can still be added.
+    void RequireUninitialized(const std::string& what) const;
 
     static std::unordered_set<std::string> eventFieldsComplete;
     static std::unordered_set<std::string> eventFields;
@@ -60,6 +71,13 @@ public:
     /// Replaces the weight windows of all particles; empty: none. The first ones have to be
     /// set before the initialization.
     void SetWeightWindows(const std::map<std::string, WeightWindowMesh>& windows);
+    /// Importances of volumes. They can change later, but not the kinds of particles.
+    void SetImportances(const std::vector<BiasingSettings::Volume>& importances, const std::set<std::string>& particles);
+    void SetCollisionBiasing(const std::vector<BiasingSettings::Collisions>& collisions);
+    void SetUserCrossSections(const std::vector<UserCrossSection>& crossSections);
+    void SetTallies(const std::map<std::string, TallyDefinition>& tallies);
+    /// Gets the application ready for questions to its geometry and physics.
+    void RequireInitialized();
 
     void Initialize();
     py::list Run(const py::object& primaries);

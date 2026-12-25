@@ -21,6 +21,8 @@
 #include <G4EmDNAPhysics_option7.hh>
 #include <G4EmDNAPhysics_option8.hh>
 #include <G4EmExtraPhysics.hh>
+#include <G4EmParameters.hh>
+#include <G4HadronicParameters.hh>
 #include <G4OpticalPhysics.hh>
 #include <G4PhysListFactory.hh>
 #include <G4RadioactiveDecayPhysics.hh>
@@ -30,7 +32,11 @@
 #include <G4StateManager.hh>
 #include <G4VModularPhysicsList.hh>
 
+#include <pybind11/numpy.h>
+
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <random>
 #include <unordered_set>
 
@@ -163,25 +169,116 @@ void Application::AddExtraPhysics(const string& constructorName) {
     modular->RegisterPhysics(ctor);
 }
 
-void Application::SetWeightWindows(const map<string, WeightWindowMesh>& windows) {
-    for (const auto& [particle, mesh]: windows) {
-        if (particle != "gamma" && particle != "neutron") {
-            throw invalid_argument("Weight windows are available for 'gamma' and 'neutron', not for '" + particle + "'");
-        }
-        mesh.Validate();
+void Application::RequireUninitialized(const string& what) const {
+    if (hasExtraProcesses || G4StateManager::GetStateManager()->GetCurrentState() != G4State_PreInit) {
+        throw runtime_error("Set " + what + " before the application is initialized, that is before the first run");
     }
-    if (!windows.empty() && !hasWeightWindowPhysics) {
-        if (G4StateManager::GetStateManager()->GetCurrentState() != G4State_PreInit) {
-            throw runtime_error("Set weight windows before the application is initialized, that is before the first run");
+    if (runManager == nullptr || runManager->GetUserPhysicsList() == nullptr) {
+        throw runtime_error("Setup physics before setting " + what);
+    }
+    if (dynamic_cast<const G4VModularPhysicsList*>(runManager->GetUserPhysicsList()) == nullptr) {
+        throw runtime_error("A modular physics list is required for " + what);
+    }
+}
+
+void Application::RequireInitialized() {
+    if (!IsInitialized()) {
+        Initialize();
+    }
+    // The first run builds the tables of the physics; one without events is enough.
+    if (!hasPhysicsTables) {
+        runManager->BeamOn(0);
+        hasPhysicsTables = true;
+    }
+}
+
+void Application::SetWeightWindows(const map<string, WeightWindowMesh>& windows) {
+    set<string> particles = {"gamma", "neutron"};// can have windows later in any case
+    for (const auto& [particle, mesh]: windows) {
+        mesh.Validate();
+        particles.insert(particle);
+    }
+    const auto& available = ExtraProcesses::windowParticles;
+    if (hasExtraProcesses && !available.empty()) {
+        if (!includes(available.begin(), available.end(), particles.begin(), particles.end())) {
+            throw invalid_argument("Only particles that had weight windows before the first run can get new ones");
         }
-        if (runManager == nullptr || runManager->GetUserPhysicsList() == nullptr) {
-            throw runtime_error("Setup physics before setting weight windows");
-        }
-        if (dynamic_cast<const G4VModularPhysicsList*>(runManager->GetUserPhysicsList()) == nullptr) {
-            throw runtime_error("Weight windows require a modular physics list");
-        }
+    } else if (!windows.empty()) {
+        RequireUninitialized("weight windows");
+        ExtraProcesses::windowParticles = particles;
     }
     WeightWindowProcess::windows = windows;
+}
+
+void Application::SetImportances(const vector<BiasingSettings::Volume>& importances, const set<string>& particles) {
+    if (importances.empty() && !IsInitialized()) {
+        Biasing::settings.importanceParticles.clear();
+    } else if (!importances.empty()) {
+        if (!hasExtraProcesses || Biasing::settings.importanceParticles.empty()) {
+            RequireUninitialized("importances");
+        } else if (particles != Biasing::settings.importanceParticles) {
+            throw invalid_argument("The particles with importances cannot change after the first run");
+        }
+        Biasing::settings.importanceParticles = particles;
+    }
+    const auto previous = Biasing::settings.importances;
+    Biasing::settings.importances = importances;
+    if (IsInitialized()) {
+        try {
+            Biasing::ResolveVolumes();
+        } catch (...) {
+            Biasing::settings.importances = previous;
+            Biasing::ResolveVolumes();
+            throw;
+        }
+    }
+}
+
+// The general processes of photons and neutrons hide the single ones.
+static void UseSingleProcesses() {
+    G4EmParameters::Instance()->SetGeneralProcessActive(false);
+    G4HadronicParameters::Instance()->SetEnableNeutronGeneralProcess(false);
+}
+
+void Application::SetCollisionBiasing(const vector<BiasingSettings::Collisions>& collisions) {
+    RequireUninitialized("biased processes");
+    UseSingleProcesses();
+    Biasing::settings.collisions = collisions;
+}
+
+void Application::SetUserCrossSections(const vector<UserCrossSection>& crossSections) {
+    RequireUninitialized("cross sections");
+    UseSingleProcesses();
+    // Between the points where it looks up cross sections, the integral method for charged
+    // particles expects the smooth curves of Geant4.
+    G4HadronicParameters::Instance()->SetEnableIntegralInelasticXS(false);
+    G4HadronicParameters::Instance()->SetEnableIntegralElasticXS(false);
+    // The cross section is looked up where a step starts. Short steps for charged
+    // particles keep narrow structures in a table from being stepped over.
+    auto* em = G4EmParameters::Instance();
+    for (const auto& entry: crossSections) {
+        if (entry.z == 0) { continue; }
+        const auto& name = entry.particle;
+        const bool nucleus = name == "GenericIon" || (name.size() > 1 && isupper(name[0]) && any_of(name.begin(), name.end(), [](char c) { return isdigit(c); }));
+        if (name == "e-" || name == "e+") {
+            em->SetStepFunction(0.01, 0.01 * CLHEP::mm);
+        } else if (name == "deuteron" || name == "triton" || name == "He3" || name == "alpha") {
+            em->SetStepFunctionLightIons(0.01, 0.01 * CLHEP::mm);
+        } else if (nucleus) {
+            em->SetStepFunctionIons(0.01, 0.01 * CLHEP::mm);
+        } else if (name != "gamma" && name != "neutron") {
+            em->SetStepFunctionMuHad(0.01, 0.01 * CLHEP::mm);
+        }
+    }
+    PhysicsData::userCrossSections = crossSections;
+}
+
+void Application::SetTallies(const map<string, TallyDefinition>& tallies) {
+    TallyRecorder::definitions = tallies;
+}
+
+bool Application::HasBiasing() {
+    return !WeightWindowProcess::windows.empty() || !Biasing::settings.importances.empty() || !Biasing::settings.collisions.empty();
 }
 
 void Application::SetupAction() {
@@ -249,27 +346,65 @@ void Application::Initialize() {
     if (IsInitialized()) {
         throw runtime_error("Application is already initialized");
     }
+    if (!initializationFailure.empty()) {
+        throw runtime_error("This application could not be initialized and cannot be used any more, create a new one: " + initializationFailure);
+    }
 
     SetupRandomEngine();
 
-    if (!WeightWindowProcess::windows.empty()) {
+    if (!ExtraProcesses::windowParticles.empty() || !Biasing::settings.importanceParticles.empty() ||
+        !Biasing::settings.collisions.empty() || !PhysicsData::userCrossSections.empty()) {
         if (G4StateManager::GetStateManager()->GetCurrentState() != G4State_PreInit) {
-            throw runtime_error("Weight windows need the application to be initialized with initialize() or run(), not with a command");
+            throw runtime_error("Biasing and user cross sections need the application to be initialized with initialize() or run(), not with a command");
         }
         // after all other constructors, so that its process comes after all others: it
         // changes the weight that they have to see
         auto* physics = const_cast<G4VUserPhysicsList*>(runManager->GetUserPhysicsList());
-        dynamic_cast<G4VModularPhysicsList&>(*physics).RegisterPhysics(new WeightWindowPhysics);
-        hasWeightWindowPhysics = true;
+        dynamic_cast<G4VModularPhysicsList&>(*physics).RegisterPhysics(new ExtraProcesses);
+        hasExtraProcesses = true;
     }
 
-    runManager->Initialize();
+    try {
+        runManager->Initialize();
+        Biasing::ResolveVolumes();
+    } catch (const exception& error) {
+        // Geant4 cannot be initialized again, and the biasing would be there only in part.
+        initializationFailure = error.what();
+        throw;
+    }
     isInitialized = true;
 
     const auto pending = std::move(pendingGeneratorCommands);
     pendingGeneratorCommands.clear();
     for (const auto& command: pending) {
         Command(command);
+    }
+}
+
+bool Application::HasPulseHeights() {
+    return any_of(TallyRecorder::definitions.begin(), TallyRecorder::definitions.end(), [](const auto& tally) { return tally.second.kind == TallyDefinition::Kind::PulseHeight; });
+}
+
+/// Everything that has to be in place before a run, however it is started.
+void Application::PrepareRun() {
+    if (HasBiasing()) {
+        RecordWeights();
+    }
+    if (HasPulseHeights() && !Biasing::settings.collisions.empty()) {
+        throw runtime_error("Pulse-height tallies do not work together with biased processes, since these split what happens in one event");
+    }
+    TrackInfo::needed = HasBiasing();
+    Branches::active = HasPulseHeights() && HasBiasing();
+    TallyRecorder::Prepare();
+    PrimaryGeneratorAction::ClearAwkwardPrimaries();
+}
+
+/// Tracks and steps that have weights mean nothing without them.
+void Application::RecordWeights() {
+    for (const string kind: {"step_", "track_"}) {
+        if (any_of(eventFields.begin(), eventFields.end(), [&](const string& field) { return field.rfind(kind, 0) == 0; })) {
+            eventFields.insert(kind + "weight");
+        }
     }
 }
 
@@ -280,21 +415,14 @@ py::list Application::Run(const py::object& primaries) {
     if (eventFields.empty()) {
         throw runtime_error("Event fields cannot be empty");
     }
-    if (!WeightWindowProcess::windows.empty()) {
-        // tracks and steps mean nothing then without their weights
-        for (const string kind: {"step_", "track_"}) {
-            if (any_of(eventFields.begin(), eventFields.end(), [&](const string& field) { return field.rfind(kind, 0) == 0; })) {
-                eventFields.insert(kind + "weight");
-            }
-        }
-    }
-    PrimaryGeneratorAction::ClearAwkwardPrimaries();
+    const bool fromGps = PrimaryGeneratorAction::GetGeneratorType() == "gps";
+    PrepareRun();
 
     // check if it's a python integer
     if (primaries.ptr()->ob_type == &PyLong_Type) {
         auto nEvents = py::cast<G4int>(primaries);
-        if (nEvents < 0) {
-            throw runtime_error("Number of events cannot be negative");
+        if (nEvents < 1) {
+            throw invalid_argument("A run needs at least one event");
         }
         runManager->BeamOn(nEvents);
         PrimaryGeneratorAction::ThrowPendingError();
@@ -307,51 +435,77 @@ py::list Application::Run(const py::object& primaries) {
         if (!py::isinstance(primaries, ak_array)) {
             throw runtime_error("primaries must be an integer or an awkward array");
         }
+        if (fromGps) {
+            throw invalid_argument("Primaries from an array are fired by the particle gun; call app.generator.use_gun() first");
+        }
         py::object len_func = py::module::import("builtins").attr("len");
         const auto fields = py::cast<py::set>(primaries.attr("fields"));
         const auto nEvents = py::cast<G4int>(len_func(primaries));
-
+        if (nEvents < 1) {
+            throw invalid_argument("There are no primaries to run");
+        }
         py::object primaryRecords = primaries;
+        vector<size_t> eventOffsets;
         if (fields.contains("primaries")) {
             primaryRecords = primaries.attr("primaries");
             auto countsObject = ak.attr("to_list")(ak.attr("num")(primaryRecords, py::arg("axis") = 1));
             auto counts = py::cast<vector<size_t>>(countsObject);
             vector<size_t> offsets = {0};
             for (const auto count: counts) offsets.push_back(offsets.back() + count);
+            eventOffsets = offsets;
             PrimaryGeneratorAction::SetAwkwardPrimaryEventOffsets(offsets);
             primaryRecords = ak.attr("flatten")(primaryRecords, py::arg("axis") = 1);
         }
         const auto primaryFields = py::cast<py::set>(primaryRecords.attr("fields"));
+        const auto column = [&](const py::object& values) {
+            return py::array_t<double, py::array::c_style | py::array::forcecast>(ak.attr("to_numpy")(values));
+        };
+        const auto numbers = [&](const char* name) {
+            const auto values = column(py::object(primaryRecords[name]));
+            return vector<double>(values.data(), values.data() + values.size());
+        };
+        const auto vectors = [&](const char* name) {
+            const py::object record = py::object(primaryRecords[name]);
+            const auto x = column(record["x"]), y = column(record["y"]), z = column(record["z"]);
+            vector<array<double, 3>> result(x.size());
+            for (size_t i = 0; i < result.size(); ++i) { result[i] = {x.data()[i], y.data()[i], z.data()[i]}; }
+            return result;
+        };
 
-        if (primaryFields.contains("energy")) {
-            std::vector<double> energies = py::cast<std::vector<double>>(primaryRecords.attr("energy"));
-            PrimaryGeneratorAction::SetAwkwardPrimaryEnergies(energies);
+        const auto count = py::cast<size_t>(len_func(primaryRecords));
+        if (primaryFields.contains("particle") && primaryFields.contains("pdg")) {
+            throw invalid_argument("Give primaries either a 'particle' or a 'pdg' code, not both");
+        }
+        if (primaryFields.contains("energy")) { PrimaryGeneratorAction::SetAwkwardPrimaryEnergies(numbers("energy")); }
+        if (primaryFields.contains("position")) { PrimaryGeneratorAction::SetAwkwardPrimaryPositions(vectors("position")); }
+        if (primaryFields.contains("direction")) { PrimaryGeneratorAction::SetAwkwardPrimaryDirections(vectors("direction")); }
+        if (primaryFields.contains("time")) { PrimaryGeneratorAction::SetAwkwardPrimaryTimes(numbers("time")); }
+        if (primaryFields.contains("weight")) {
+            const auto weights = numbers("weight");
+            if (!all_of(weights.begin(), weights.end(), [](double w) { return isfinite(w) && w > 0; })) {
+                throw invalid_argument("Weights of primaries must be positive");
+            }
+            if (HasPulseHeights()) {
+                for (size_t event = 0; event + 1 < eventOffsets.size(); ++event) {
+                    for (size_t i = eventOffsets[event] + 1; i < eventOffsets[event + 1]; ++i) {
+                        if (weights[i] != weights[eventOffsets[event]]) {
+                            throw invalid_argument("With pulse-height tallies, all primaries of one event need the same weight");
+                        }
+                    }
+                }
+            }
+            PrimaryGeneratorAction::SetAwkwardPrimaryWeights(weights);
+            RecordWeights();
+        }
+        if (primaryFields.contains("pdg")) {
+            const auto codes = numbers("pdg");
+            PrimaryGeneratorAction::SetAwkwardPrimaryPdgCodes(vector<int>(codes.begin(), codes.end()));
         }
         if (primaryFields.contains("particle")) {
-            std::vector<std::string> particles = py::cast<std::vector<std::string>>(primaryRecords.attr("particle"));
-            PrimaryGeneratorAction::SetAwkwardPrimaryParticles(particles);
-        }
-        if (primaryFields.contains("position")) {
-            std::vector<double> positionX = py::cast<std::vector<double>>(primaryRecords.attr("position")["x"]);
-            std::vector<double> positionY = py::cast<std::vector<double>>(primaryRecords.attr("position")["y"]);
-            std::vector<double> positionZ = py::cast<std::vector<double>>(primaryRecords.attr("position")["z"]);
-            std::vector<std::array<double, 3>> positions;
-            for (size_t i = 0; i < positionX.size(); i++) {
-                positions.push_back({positionX[i], positionY[i], positionZ[i]});
-            }
-            PrimaryGeneratorAction::SetAwkwardPrimaryPositions(positions);
-        }
-        if (primaryFields.contains("direction")) {
-            std::vector<double> directionX = py::cast<std::vector<double>>(primaryRecords.attr("direction")["x"]);
-            std::vector<double> directionY = py::cast<std::vector<double>>(primaryRecords.attr("direction")["y"]);
-            std::vector<double> directionZ = py::cast<std::vector<double>>(primaryRecords.attr("direction")["z"]);
-            std::vector<std::array<double, 3>> directions;
-            for (size_t i = 0; i < directionX.size(); i++) {
-                directions.push_back({directionX[i], directionY[i], directionZ[i]});
-            }
-            PrimaryGeneratorAction::SetAwkwardPrimaryDirections(directions);
+            PrimaryGeneratorAction::SetAwkwardPrimaryParticles(py::cast<vector<string>>(ak.attr("to_list")(primaryRecords["particle"])));
         }
 
+        if (count > 0) PrimaryGeneratorAction::EnableAwkwardPrimaries();
         runManager->BeamOn(nEvents);
         PrimaryGeneratorAction::ThrowPendingError();
         return *RunAction::GetContainer();
@@ -391,7 +545,8 @@ static bool IsPendingGeneratorCommand(G4UImanager* ui, const string& command) {
         return false;
     }
     const auto path = command.substr(start, command.find(' ', start) - start);
-    if (path.rfind("/gun/", 0) != 0 && path.rfind("/gps/", 0) != 0) {
+    // likewise the radioactive decay
+    if (path.rfind("/gun/", 0) != 0 && path.rfind("/gps/", 0) != 0 && path.rfind("/process/had/rdm/", 0) != 0) {
         return false;
     }
     return ui->FindCommand(path.c_str()) == nullptr;
@@ -403,7 +558,16 @@ void Application::Command(const string& command) {
         pendingGeneratorCommands.push_back(command);
         return;
     }
+    // runs that commands or macros start need the same preparation
+    const auto start = command.find_first_not_of(' ');
+    const auto path = start == string::npos ? string() : command.substr(start, command.find(' ', start) - start);
+    if (pInstance != nullptr && pInstance->IsInitialized() && (path == "/run/beamOn" || path == "/control/execute")) {
+        PrepareRun();
+    }
     int code = ui->ApplyCommand(command);
+    if (code != 0 && path.rfind("/process/had/rdm/", 0) == 0 && ui->FindCommand(path.c_str()) == nullptr) {
+        throw runtime_error("The physics list has no radioactive decay. Add it with add_physics('G4RadioactiveDecayPhysics')");
+    }
     if (code != 0) {
         throw runtime_error("Command '" + command + "' failed with code " + to_string(code));
     }

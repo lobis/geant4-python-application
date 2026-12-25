@@ -1,10 +1,11 @@
 
 #include "geant4_application/WeightWindows.h"
+#include "geant4_application/Biasing.h"
+#include "geant4_application/PhysicsData.h"
 
 #include <G4Event.hh>
 #include <G4EventManager.hh>
-#include <G4Gamma.hh>
-#include <G4Neutron.hh>
+#include <G4ParticleTable.hh>
 #include <G4ProcessManager.hh>
 #include <G4Run.hh>
 #include <G4RunManager.hh>
@@ -125,15 +126,8 @@ G4VParticleChange* WeightWindowProcess::PostStepDoIt(const G4Track& track, const
         const int n = static_cast<int>(min<double>(ceil(weight / high), mesh->maxSplit));
         if (splits >= maxSplitsPerEvent || n < 2) { return &particleChange; }
         splits += n - 1;
-        particleChange.ProposeParentWeight(weight / n);
-        particleChange.SetNumberOfSecondaries(n - 1);
-        for (int i = 1; i < n; ++i) {
-            auto* copy = new G4Track(track);
-            copy->SetWeight(weight / n);
-            copy->SetTouchableHandle(step.GetPostStepPoint()->GetTouchableHandle());
-            particleChange.AddSecondary(copy);
-        }
-    } else if (weight < low) {
+        SplitTrack(track, step, n, weight / n, particleChange);
+    } else if (weight < low && !Branches::active) {
         const double survivor = min(low * mesh->survivalRatio, weight * 100);
         if (G4UniformRand() * survivor < weight) {
             particleChange.ProposeParentWeight(survivor);
@@ -144,8 +138,16 @@ G4VParticleChange* WeightWindowProcess::PostStepDoIt(const G4Track& track, const
     return &particleChange;
 }
 
-void WeightWindowPhysics::ConstructProcess() {
-    for (auto* particle: {static_cast<G4ParticleDefinition*>(G4Gamma::Definition()), static_cast<G4ParticleDefinition*>(G4Neutron::Definition())}) {
+std::set<string> ExtraProcesses::windowParticles = {};
+
+void ExtraProcesses::ConstructProcess() {
+    PhysicsData::ApplyUserCrossSections();
+    Biasing::ConstructProcesses();
+    for (const auto& name: windowParticles) {
+        auto* particle = G4ParticleTable::GetParticleTable()->FindParticle(name);
+        if (particle == nullptr || particle->GetProcessManager() == nullptr) {
+            throw invalid_argument("Unknown particle '" + name + "' in the weight windows");
+        }
         // last, so that it sees the particle as the interaction leaves it
         particle->GetProcessManager()->AddProcess(new WeightWindowProcess, ordInActive, ordInActive, ordLast);
     }

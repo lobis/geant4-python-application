@@ -3188,6 +3188,12 @@ The returned events also carry methods from awkward behaviours:
 | `distributed.get_rank_size()`                                                        | MPI rank and size (from mpi4py or launcher variables)      |
 | `distributed.split_count(n, rank, size)`                                             | this rank's `(start, count)` of `n` events                 |
 
+More modules have their own examples in [docs/RECIPES.md](docs/RECIPES.md):
+`sources` (particle files), `app.tallies`, `cross_sections`, `endf`, `cad` (CAD
+files and assemblies), `fields` (field maps), `response` (detector response),
+`cosmic` (muons), `motion` and `activation`. Use `help()` on each for all
+arguments and units.
+
 ## 78. Package-level functions and attributes
 
 | Name                                                 | Description                                  |

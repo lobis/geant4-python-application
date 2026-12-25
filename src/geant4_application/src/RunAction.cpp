@@ -13,6 +13,7 @@ void RunAction::BeginOfRunAction(const G4Run*) {
     lock_guard<std::mutex> lock(mutex);
 
     builder = make_unique<data::Builders>(Application::GetEventFields());
+    tallies = TallyRecorder::Any() ? make_unique<TallyRecorder>() : nullptr;
 
     auto steppingVerbose = ((SteppingVerbose*) G4VSteppingVerbose::GetInstance());
     steppingVerbose->Initialize();
@@ -27,6 +28,7 @@ void RunAction::EndOfRunAction(const G4Run*) {
 
     if (!isMaster || !G4Threading::IsMultithreadedApplication()) {
         buildersToSnapshot.push_back(std::move(builder));
+        if (tallies != nullptr) { tallies->Merge(); }
     }
 
     if (isMaster) {
@@ -44,6 +46,8 @@ data::Builders& RunAction::GetBuilder() {
     return *runAction->builder;
 }
 
+std::mutex RunAction::mutex;
+thread_local unique_ptr<TallyRecorder> RunAction::tallies = nullptr;
 unique_ptr<py::list> RunAction::container = nullptr;
 
 unique_ptr<py::list> RunAction::GetContainer() {
